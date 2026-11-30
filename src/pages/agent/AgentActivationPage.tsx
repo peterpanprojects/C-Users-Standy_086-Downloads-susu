@@ -6,123 +6,78 @@ import {
   Smartphone,
   Lock,
   CheckCircle2,
-  Sparkles,
   ArrowRight,
   AlertCircle,
-  Award,
-  Calendar,
-  Users,
-  Banknote,
-  FileCheck
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { loadPaystackScript, verifyPaystackTransaction } from '../../utils/paystack';
+import { DatabaseService } from '../../services/db';
 
 interface AgentActivationPageProps {
   onNavigate: (path: string) => void;
 }
 
-declare global {
-  interface Window {
-    PaystackPop: any;
-  }
-}
-
 export const AgentActivationPage: React.FC<AgentActivationPageProps> = ({ onNavigate }) => {
-  const { agentAccount, activateAgentAccount, platformPaymentConfig } = useSusu();
+  const { agentAccount, activeAgentId, refreshAgentAccount, platformPaymentConfig } = useSusu();
 
   const [paymentMethod, setPaymentMethod] = useState<'momo' | 'card'>('momo');
-  const [momoProvider, setMomoProvider] = useState<'MTN' | 'Telecel' | 'AT'>('MTN');
-  const [momoNumber, setMomoNumber] = useState(agentAccount.phone || '');
-  const [cardNumber, setCardNumber] = useState('');
-  const [cardExpiry, setCardExpiry] = useState('');
-  const [cardCvv, setCardCvv] = useState('');
-
   const [processing, setProcessing] = useState(false);
-  const [activated, setActivated] = useState(agentAccount.isActivated);
+  const [paymentStatus, setPaymentStatus] = useState<'idle' | 'initializing' | 'verifying'>('idle');
+  const [paymentError, setPaymentError] = useState('');
+  const [paymentReference, setPaymentReference] = useState('');
+  const activated = agentAccount.isActivated;
   const [licenseId, setLicenseId] = useState(
     agentAccount.licenseNumber || `SUSU-AGT-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`
   );
 
   const feeAmount = Number(platformPaymentConfig?.agentActivationFee ?? agentAccount.activationFeeAmount ?? 150);
-  
-  // ✅ FIXED: Get REAL key from Supabase Super Admin config
-  const getValidPaystackKey = () => {
-    const candidates = [
-      platformPaymentConfig?.masterPublicKey,
-      platformPaymentConfig?.publicKey,
-      import.meta.env.VITE_PAYSTACK_PUBLIC_KEY,
-    ].filter(Boolean) as string[];
-    const valid = candidates.find(k => k && k.startsWith('pk_') && k.length > 30);
-    return valid || '';
+
+  const verifyActivationPayment = async (reference: string) => {
+    setProcessing(true);
+    setPaymentStatus('verifying');
+    setPaymentError('');
+    try {
+      const result = await DatabaseService.completeAgentActivation(reference);
+      await refreshAgentAccount(result.agentId);
+      setPaymentReference('');
+      window.history.replaceState({}, '', window.location.pathname);
+      confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+    } catch (error) {
+      console.error('Unable to verify agent activation payment:', error);
+      setPaymentError(error instanceof Error ? error.message : 'Unable to confirm this activation payment.');
+      setPaymentReference(reference);
+    } finally {
+      setProcessing(false);
+      setPaymentStatus('idle');
+    }
   };
-  
-    const PAYSTACK_PUBLIC_KEY = getValidPaystackKey();
+
   useEffect(() => {
-    void loadPaystackScript();
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('activation') !== 'return') return;
+
+    const reference = query.get('reference') || query.get('trxref') || '';
+    if (!reference) {
+      setPaymentError('Paystack did not return a payment reference. Check your transaction before trying again.');
+      return;
+    }
+
+    void verifyActivationPayment(reference);
   }, []);
 
   const handlePayActivation = async (e: React.FormEvent) => {
     e.preventDefault();
-    
-    if (!PAYSTACK_PUBLIC_KEY || !PAYSTACK_PUBLIC_KEY.startsWith('pk_')) {
-      alert(`PAYSTACK KEY INVALID!\n\nCurrent: ${PAYSTACK_PUBLIC_KEY || 'EMPTY'}\n\nFix: Login as Super Admin → Payment Config → Paste REAL pk_live_ key from Paystack Dashboard → Save`);
-      return;
-    }
-
+    setPaymentError('');
+    setPaymentStatus('initializing');
     setProcessing(true);
 
     try {
-      const scriptLoaded = await loadPaystackScript();
-      if (!scriptLoaded || !window.PaystackPop) {
-        throw new Error('Paystack checkout could not be loaded. Check your connection and try again.');
-      }
-
-      const callback = (response: any) => {
-        void (async () => {
-          try {
-            await verifyPaystackTransaction(response.reference, feeAmount, 'GHS');
-            await activateAgentAccount(paymentMethod, response.reference);
-            setProcessing(false);
-            setActivated(true);
-            confetti({
-              particleCount: 150,
-              spread: 70,
-              origin: { y: 0.6 }
-            });
-          } catch (error) {
-            setProcessing(false);
-            console.error('Unable to verify or activate account after Paystack callback:', error);
-            alert((error instanceof Error ? error.message : 'Payment verification or activation failed.') + ' Reference: ' + response.reference);
-          }
-        })();
-      };
-
-      const handler = window.PaystackPop.setup({
-      key: PAYSTACK_PUBLIC_KEY,
-      email: agentAccount.email || 'agent@susu.com',
-      amount: feeAmount * 100,
-      currency: 'GHS',
-      ref: `SUSU-ACT-${Date.now()}`,
-      channels: paymentMethod === 'momo' ? ['mobile_money'] : ['card', 'bank'],
-      metadata: {
-        custom_fields: [
-          { display_name: "Agent Name", variable_name: "agent_name", value: `${agentAccount.firstName} ${agentAccount.surname}` },
-          { display_name: "Phone", variable_name: "phone", value: momoNumber },
-          { display_name: "License", variable_name: "license", value: licenseId },
-        ]
-      },
-      onClose: () => {
-        setProcessing(false);
-      },
-      callback
-      });
-
-      handler.openIframe();
+      if (!activeAgentId) throw new Error('No active agent account is selected. Sign in again and retry.');
+      const checkoutUrl = await DatabaseService.initializeAgentActivation(activeAgentId, paymentMethod);
+      window.location.assign(checkoutUrl);
     } catch (error) {
       setProcessing(false);
-      console.error('Unable to open Paystack checkout:', error);
-      alert(error instanceof Error ? error.message : 'Unable to open Paystack checkout. Please try again.');
+      setPaymentStatus('idle');
+      setPaymentError(error instanceof Error ? error.message : 'Unable to start Paystack checkout.');
     }
   };
 
@@ -144,6 +99,25 @@ export const AgentActivationPage: React.FC<AgentActivationPageProps> = ({ onNavi
 
         {!activated ? (
           <div>
+            {paymentError && (
+              <div role="alert" style={{ background: '#fee2e2', color: '#991b1b', padding: '0.85rem 1rem', borderRadius: '10px', marginBottom: '1.25rem', fontSize: '0.88rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <AlertCircle size={18} />
+                  <span>{paymentError}</span>
+                </div>
+                {paymentReference && (
+                  <button
+                    type="button"
+                    className="btn-outline"
+                    onClick={() => void verifyActivationPayment(paymentReference)}
+                    disabled={processing}
+                    style={{ marginTop: '0.75rem' }}
+                  >
+                    Check payment again
+                  </button>
+                )}
+              </div>
+            )}
             <div style={{ background: 'var(--color-emerald-950)', color: '#fff', borderRadius: '16px', padding: '1.75rem', marginBottom: '2rem', position: 'relative', overflow: 'hidden', border: '1px solid rgba(229, 169, 60, 0.3)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
                 <div>
@@ -176,34 +150,27 @@ export const AgentActivationPage: React.FC<AgentActivationPageProps> = ({ onNavi
 
               {paymentMethod === 'momo' ? (
                 <div style={{ background: 'var(--color-slate-50)', padding: '1.25rem', borderRadius: '12px', border: '1px solid var(--color-slate-200)', marginBottom: '1.75rem' }}>
-                  <div className="form-group">
-                    <label className="form-label">Network Provider</label>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
-                      {(['MTN', 'Telecel', 'AT'] as const).map((net) => (<button key={net} type="button" className={`preset-chip ${momoProvider === net ? 'active' : ''}`} style={{ padding: '0.5rem', textAlign: 'center', fontWeight: 700 }} onClick={() => setMomoProvider(net)}>{net}</button>))}
-                    </div>
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">Mobile Money Wallet Number</label>
-                    <input type="tel" className="form-input" value={momoNumber} onChange={(e) => setMomoNumber(e.target.value)} required />
-                    <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)', marginTop: '0.3rem', display: 'block' }}>A prompt will be sent to your phone to authorize the GH₵ {feeAmount} payment.</span>
-                  </div>
+                  <p style={{ margin: 0, color: 'var(--color-slate-600)', fontSize: '0.85rem' }}>
+                    Choose your mobile money network and enter your wallet number securely on Paystack.
+                  </p>
                 </div>
               ) : (
                 <div style={{ background: 'var(--color-slate-50)', padding: '1.25rem', borderRadius: '12px', border: '1px solid var(--color-slate-200)', marginBottom: '1.75rem' }}>
-                  <div className="form-group"><label className="form-label">Card Number</label><input type="text" className="form-input" value={cardNumber} onChange={(e) => setCardNumber(e.target.value)} /></div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
-                    <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">Expiry (MM/YY)</label><input type="text" className="form-input" value={cardExpiry} onChange={(e) => setCardExpiry(e.target.value)} /></div>
-                    <div className="form-group" style={{ marginBottom: 0 }}><label className="form-label">CVV</label><input type="password" className="form-input" value={cardCvv} onChange={(e) => setCardCvv(e.target.value)} /></div>
-                  </div>
-                  <p style={{ fontSize: '0.7rem', color: 'var(--color-slate-500)', marginTop: '0.5rem' }}>Secure Paystack popup will collect card details.</p>
+                  <p style={{ margin: 0, color: 'var(--color-slate-600)', fontSize: '0.85rem' }}>
+                    Card details are entered securely on Paystack’s hosted checkout.
+                  </p>
                 </div>
               )}
 
               <button type="submit" className="btn-gold" disabled={processing} style={{ width: '100%', justifyContent: 'center', padding: '1rem', fontSize: '1.05rem', boxShadow: 'var(--shadow-md)' }}>
-                {processing ? <span>Opening Paystack LIVE...</span> : <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}><Lock size={18} /> Pay GH₵ {feeAmount} & Activate Agent Privileges</span>}
+                {processing ? (
+                  <span>{paymentStatus === 'verifying' ? 'Verifying activation payment...' : 'Preparing secure Paystack checkout...'}</span>
+                ) : (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}><Lock size={18} /> Pay GH₵ {feeAmount} & Activate Agent Privileges</span>
+                )}
               </button>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginTop: '1rem', fontSize: '0.7rem', color: PAYSTACK_PUBLIC_KEY ? 'var(--color-emerald-600)' : 'red', fontWeight: 600 }}>
-                <Lock size={12} /> {PAYSTACK_PUBLIC_KEY?.startsWith('pk_live') ? `LIVE MODE - ${PAYSTACK_PUBLIC_KEY.substring(0,22)}...` : PAYSTACK_PUBLIC_KEY ? `TEST MODE - ${PAYSTACK_PUBLIC_KEY.substring(0,22)}...` : '❌ NO VALID KEY - Set in Super Admin > Payment Config'} | Secured by Paystack
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', marginTop: '1rem', fontSize: '0.7rem', color: 'var(--color-emerald-600)', fontWeight: 600 }}>
+                <Lock size={12} /> Secure hosted checkout by Paystack
               </div>
             </form>
           </div>

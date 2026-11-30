@@ -136,7 +136,62 @@ export function validateDatabaseIntegrity(state: Partial<DatabaseState>): { vali
   return { valid: true };
 }
 
+async function requestAgentActivation(body: Record<string, string>): Promise<Record<string, unknown>> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30000);
+  try {
+    const response = await fetch('/api/paystack/activation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
+    const result: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const message = result && typeof result === 'object' && 'error' in result && typeof result.error === 'string'
+        ? result.error
+        : 'Unable to complete agent activation payment.';
+      throw new Error(message);
+    }
+    if (!result || typeof result !== 'object') {
+      throw new Error('Paystack returned an invalid activation response.');
+    }
+    return result as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('Agent activation checkout timed out. Check your payment status before trying again.');
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 export const DatabaseService = {
+  async initializeAgentActivation(agentId: string, paymentMethod: 'momo' | 'card'): Promise<string> {
+    const result = await requestAgentActivation({
+      action: 'initialize',
+      agentId,
+      paymentMethod
+    });
+    if (typeof result.authorizationUrl !== 'string') {
+      throw new Error('Paystack did not return a checkout address.');
+    }
+    const checkoutUrl = new URL(result.authorizationUrl);
+    if (checkoutUrl.origin !== 'https://checkout.paystack.com') {
+      throw new Error('Paystack returned an invalid checkout address.');
+    }
+    return checkoutUrl.toString();
+  },
+
+  async completeAgentActivation(reference: string): Promise<{ agentId: string; reference: string }> {
+    const result = await requestAgentActivation({ action: 'verify', reference });
+    if (typeof result.agentId !== 'string' || typeof result.reference !== 'string') {
+      throw new Error('Paystack returned an invalid activation confirmation.');
+    }
+    return { agentId: result.agentId, reference: result.reference };
+  },
+
   async initializePaystackRedirect(memberId: string, groupId: string, dates: string[]): Promise<string> {
     const response = await fetch('/api/paystack/checkout', {
       method: 'POST',
