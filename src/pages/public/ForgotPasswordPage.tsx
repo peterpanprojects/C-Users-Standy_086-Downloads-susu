@@ -30,8 +30,9 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onNaviga
         .maybeSingle();
       if (lookupError) throw lookupError;
       if (agent) {
+        const appUrl = import.meta.env.VITE_APP_URL || 'https://c-users-standy-086-downloads-susu.vercel.app';
         const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
-          redirectTo: `${window.location.origin}/reset-password`
+          redirectTo: new URL('/reset-password', appUrl).toString()
         });
         if (error) throw error;
       }

@@ -14,4 +14,4 @@ Never expose the service-role or Paystack secret key in a `VITE_` variable.
 
 ## Agent password recovery
 
-The agent sign-in page links to `/forgot-password`. In Supabase, add the deployed app URL with `/reset-password` (for example, `https://your-domain.example/reset-password`) to **Authentication → URL Configuration → Redirect URLs**. The reset email returns to that page, where the agent can set a new password.
+The agent sign-in page links to `/forgot-password`. Set `VITE_APP_URL` to the canonical production origin so reset emails from Vercel preview deployments return to the production app. In Supabase, add `${VITE_APP_URL}/reset-password` to **Authentication → URL Configuration → Redirect URLs**. The reset email returns to that page, where the agent can set a new password.
