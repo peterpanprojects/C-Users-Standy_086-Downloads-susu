@@ -218,6 +218,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
           <button type="submit" className="btn-gold" style={{ width: '100%', justifyContent: 'center', padding: '0.85rem', fontSize: '1rem', marginTop: '1.25rem' }} disabled={loading}>
             <LogIn size={18} /> {loading ? 'Signing in...' : 'Sign In to Portal'}
           </button>
+          <button type="button" onClick={() => onNavigate('/forgot-password')} disabled={loading} style={{ width: '100%', marginTop: '0.65rem', padding: '0.4rem', border: 'none', background: 'transparent', color: 'var(--color-emerald-800)', fontWeight: 700, cursor: 'pointer' }}>
+            Forgot your agent password?
+          </button>
           <button type="button" onClick={sendAgentSignInLink} disabled={loading} style={{ width: '100%', marginTop: '0.75rem', padding: '0.65rem', border: '1px solid var(--color-slate-300)', borderRadius: '8px', background: '#fff', color: 'var(--color-emerald-800)', fontWeight: 700, cursor: 'pointer' }}>
             Email me a secure agent sign-in link
           </button>

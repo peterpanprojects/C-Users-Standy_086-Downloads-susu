@@ -469,7 +469,7 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
-      if ((event === 'INITIAL_SESSION' || event === 'SIGNED_IN') && session?.user) {
+      if ((event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'PASSWORD_RECOVERY') && session?.user) {
         window.setTimeout(() => {
           if (mounted) void restoreAgent(session.user);
         }, 0);

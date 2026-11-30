@@ -11,6 +11,8 @@ import { HowItWorksPage } from './pages/public/HowItWorksPage';
 import { PublicFeedPage } from './pages/public/PublicFeedPage';
 import { ContactPage } from './pages/public/ContactPage';
 import { LoginPage } from './pages/public/LoginPage';
+import { ForgotPasswordPage } from './pages/public/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/public/ResetPasswordPage';
 import { SignupPage } from './pages/public/SignupPage';
 import { InviteAcceptPage } from './pages/public/InviteAcceptPage';
 import { MemberPortalPage } from './pages/public/MemberPortalPage';
@@ -173,6 +175,10 @@ const AppContent: React.FC = () => {
       case '/login':
       case '/agent/login':
         return <LoginPage onNavigate={handleNavigate} />;
+      case '/forgot-password':
+        return <ForgotPasswordPage onNavigate={handleNavigate} />;
+      case '/reset-password':
+        return <ResetPasswordPage onNavigate={handleNavigate} />;
       case '/invite':
         return <MemberPortalPage initialTab="token" onNavigate={handleNavigate} />;
       case '/member/login':
