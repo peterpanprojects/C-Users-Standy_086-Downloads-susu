@@ -79,10 +79,6 @@ updateAgentPaymentConfigForAgent
   }, [refreshAgents]);
 
   React.useEffect(() => {
-    setRole('super_admin');
-  }, []);
-
-  React.useEffect(() => {
     if (initialTab) {
       setActiveTab(initialTab);
     }

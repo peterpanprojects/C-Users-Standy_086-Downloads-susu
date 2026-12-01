@@ -12,6 +12,8 @@ Member contributions use Paystack's hosted checkout and return to `/payment/retu
 
 Never expose the service-role or Paystack secret key in a `VITE_` variable.
 
-## Agent password recovery
+## Agent and Super Admin password recovery
 
-The agent sign-in page links to `/forgot-password`. Set `VITE_APP_URL` to the canonical production origin so reset emails from Vercel preview deployments return to the production app. In Supabase, add `${VITE_APP_URL}/reset-password` to **Authentication → URL Configuration → Redirect URLs**. The reset email returns to that page, where the agent can set a new password.
+Both agent and Super Admin sign-in use Supabase Auth. Set `VITE_SUPER_ADMIN_EMAIL` to the Super Admin’s email, then create that email as a user in **Supabase → Authentication → Users**. The app grants the Super Admin role only to a signed-in Supabase user whose email matches this setting; no row in the public `users` table is required.
+
+The sign-in page links to `/forgot-password`. Set `VITE_APP_URL` to the canonical production origin so reset emails from Vercel preview deployments return to production. In Supabase, add `${VITE_APP_URL}/reset-password` to **Authentication → URL Configuration → Redirect URLs**. Super Admin password reset emails are sent to the configured admin email.

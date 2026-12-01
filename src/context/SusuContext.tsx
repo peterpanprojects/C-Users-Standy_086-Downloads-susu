@@ -423,6 +423,16 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     let mounted = true;
     const restoreAgent = async (user: { id: string; email?: string }) => {
       try {
+        const adminEmail = (import.meta.env.VITE_SUPER_ADMIN_EMAIL || 'admin@susu.platform').trim().toLowerCase();
+        if (user.email?.trim().toLowerCase() === adminEmail) {
+          if (mounted) {
+            setActiveAgentIdState('');
+            setCurrentAgentIdState('');
+            setCurrentUserRole('super_admin');
+          }
+          return;
+        }
+
         let { data, error } = await supabase
           .from('agent_accounts')
           .select('*')

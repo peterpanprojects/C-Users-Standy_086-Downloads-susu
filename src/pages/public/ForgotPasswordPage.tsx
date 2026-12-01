@@ -29,7 +29,8 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onNaviga
         .eq('email', normalizedEmail)
         .maybeSingle();
       if (lookupError) throw lookupError;
-      if (agent) {
+      const adminEmail = (import.meta.env.VITE_SUPER_ADMIN_EMAIL || 'admin@susu.platform').trim().toLowerCase();
+      if (agent || normalizedEmail === adminEmail) {
         const appUrl = import.meta.env.VITE_APP_URL || 'https://c-users-standy-086-downloads-susu.vercel.app';
         const { error } = await supabase.auth.resetPasswordForEmail(normalizedEmail, {
           redirectTo: new URL('/reset-password', appUrl).toString()
@@ -54,7 +55,7 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onNaviga
           </div>
           <h1 style={{ fontSize: '1.75rem', fontWeight: 800, marginBottom: '0.35rem' }}>Forgot your password?</h1>
           <p style={{ fontSize: '0.88rem', color: 'var(--color-slate-600)' }}>
-            Enter your agent account email and we’ll send you a secure password reset link.
+            Enter your agent or Super Admin account email and we’ll send you a secure password reset link.
           </p>
         </div>
 
@@ -71,7 +72,7 @@ export const ForgotPasswordPage: React.FC<ForgotPasswordPageProps> = ({ onNaviga
         ) : (
           <form onSubmit={handleSubmit}>
             <div className="form-group">
-              <label className="form-label" htmlFor="reset-email">Agent account email</label>
+              <label className="form-label" htmlFor="reset-email">Agent or administrator email</label>
               <div style={{ position: 'relative' }}>
                 <input
                   id="reset-email"

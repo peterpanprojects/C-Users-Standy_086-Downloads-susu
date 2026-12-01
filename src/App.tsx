@@ -60,14 +60,6 @@ const AppContent: React.FC = () => {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
 
   useEffect(() => {
-    if (currentPath.startsWith('/admin') && currentUserRole !== 'super_admin') {
-      setRole('super_admin');
-    } else if (currentPath.startsWith('/member/') && currentUserRole !== 'member') {
-      setRole('member');
-    }
-  }, [currentPath, currentUserRole, setRole]);
-
-  useEffect(() => {
     const onPopState = () => {
       setCurrentPath(window.location.pathname || '/');
     };
@@ -83,6 +75,15 @@ const AppContent: React.FC = () => {
     setMobileSidebarOpen(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  useEffect(() => {
+    if (!isAgentAuthReady) return;
+    if (currentPath.startsWith('/admin') && currentUserRole !== 'super_admin') {
+      handleNavigate('/login');
+    } else if (currentPath.startsWith('/member/') && currentUserRole !== 'member') {
+      setRole('member');
+    }
+  }, [currentPath, currentUserRole, isAgentAuthReady, handleNavigate, setRole]);
 
   useEffect(() => {
     if (
@@ -301,7 +302,7 @@ const AppContent: React.FC = () => {
     currentPath === '/admin';
 
   const isDashboardMode =
-    (currentUserRole !== 'visitor' || currentPath.startsWith('/admin')) && isDashboardRoute;
+    currentUserRole !== 'visitor' && isDashboardRoute;
 
   if (isDashboardMode) {
     return (

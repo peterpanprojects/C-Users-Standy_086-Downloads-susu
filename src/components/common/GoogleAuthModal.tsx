@@ -23,16 +23,15 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSelectAccount = (role: UserRole, email: string, memberId?: string, isDevAdmin?: boolean) => {
+  const handleSelectAccount = (role: UserRole, email: string, memberId?: string) => {
     setIsLoading(true);
     setSuccessAccount(email);
 
     setTimeout(() => {
       setIsLoading(false);
-      if (isDevAdmin || role === 'super_admin') {
-        setRole('super_admin');
+      if (role === 'super_admin') {
         onClose();
-        onNavigate('/admin/developer');
+        onNavigate('/login');
       } else if (role === 'agent') {
         setRole('agent');
         onClose();
@@ -49,7 +48,7 @@ export const GoogleAuthModal: React.FC<GoogleAuthModalProps> = ({
     e.preventDefault();
     if (!customEmail) return;
     if (customEmail.toLowerCase().includes('peterpan') || customEmail.toLowerCase().includes('admin')) {
-      handleSelectAccount('super_admin', customEmail, undefined, true);
+      handleSelectAccount('super_admin', customEmail);
     } else if (customEmail.toLowerCase().includes('agent')) {
       handleSelectAccount('agent', customEmail);
     } else {

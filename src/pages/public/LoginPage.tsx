@@ -66,21 +66,30 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
     const inputLower = input.toLowerCase();
     const inputUpper = input.toUpperCase();
 
-    // 1. Super Admin
+    // 1. Super Admin authenticates through Supabase Auth using the configured email.
     const adminEmail = (import.meta.env.VITE_SUPER_ADMIN_EMAIL || 'admin@susu.platform').toLowerCase();
-    const adminPass = import.meta.env.VITE_SUPER_ADMIN_INITIAL_PASSWORD || '';
     if (inputLower === adminEmail || inputLower === 'superadmin' || inputLower === 'admin') {
-      if (adminPass && password !== adminPass) {
-        setErrorMessage('Invalid Super Admin password.');
-        setLoading(false); return;
+      try {
+        const { supabase } = await import('../../services/db');
+        if (!supabase) throw new Error('Supabase is not configured.');
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: adminEmail,
+          password
+        });
+        if (error) throw error;
+        if (data.user?.email?.trim().toLowerCase() !== adminEmail) {
+          await supabase.auth.signOut();
+          throw new Error('This Supabase account is not authorized as the Super Admin.');
+        }
+        setRole('super_admin');
+        onNavigate('/admin/developer');
+      } catch (error) {
+        console.error('Super Admin Supabase sign-in failed:', error);
+        setErrorMessage(error instanceof Error ? error.message : 'Unable to sign in as Super Admin.');
+      } finally {
+        setLoading(false);
       }
-      if (!password || password.length < 6) {
-        setErrorMessage('Please provide your secure administrator password (min 6 characters).');
-        setLoading(false); return;
-      }
-      setRole('super_admin');
-      onNavigate('/admin/developer');
-      setLoading(false); return;
+      return;
     }
 
     // 2. Member - check local + try Supabase uniqueCode
@@ -219,7 +228,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
             <LogIn size={18} /> {loading ? 'Signing in...' : 'Sign In to Portal'}
           </button>
           <button type="button" onClick={() => onNavigate('/forgot-password')} disabled={loading} style={{ width: '100%', marginTop: '0.65rem', padding: '0.4rem', border: 'none', background: 'transparent', color: 'var(--color-emerald-800)', fontWeight: 700, cursor: 'pointer' }}>
-            Forgot your agent password?
+            Forgot your password?
           </button>
           <button type="button" onClick={sendAgentSignInLink} disabled={loading} style={{ width: '100%', marginTop: '0.75rem', padding: '0.65rem', border: '1px solid var(--color-slate-300)', borderRadius: '8px', background: '#fff', color: 'var(--color-emerald-800)', fontWeight: 700, cursor: 'pointer' }}>
             Email me a secure agent sign-in link
