@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
-import { getWeekDays, isToday, formatShortDate, getDayOfWeekShort, getCycleWeekStart } from '../../utils/dates';
+import { getWeekDays, isToday, formatShortDate, getDayOfWeekShort, getCycleWeekStart, formatDateStr } from '../../utils/dates';
 import { CreditCard, CheckCircle2, Flame, Calendar, Clock, AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
 import { PaystackModal } from '../../components/member/PaystackModal';
 import { getSlotDailyAmount } from '../../utils/rotation';
@@ -48,7 +48,7 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
     .filter((payment) => payment.memberId === currentMember.id && payment.paymentDate === date && payment.status === 'paid')
     .reduce((total, payment) => total + payment.amount, 0);
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = formatDateStr(new Date());
   const todayDue = getDayDue(todayStr);
   const todayPaid = getDayPaid(todayStr);
   const isPaidToday = todayDue > 0 && todayPaid + 0.001 >= todayDue;
@@ -185,7 +185,11 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
           {currentWeekDays.map((dStr) => {
             const amountDue = getDayDue(dStr);
             const amountPaid = getDayPaid(dStr);
-            const status = amountPaid + 0.001 >= amountDue && amountDue > 0 ? 'paid' : 'pending';
+            const status = amountDue > 0 && amountPaid + 0.001 >= amountDue
+              ? 'paid'
+              : amountDue > 0 && dStr < todayStr
+                ? 'missed'
+                : 'pending';
 
             return (
               <div key={dStr} className={`day-card ${status} ${isToday(dStr) ? 'today-highlight' : ''}`}>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 
 import { useSusu } from '../../context/SusuContext';
-import { getWeekDays, formatShortDate, getDayOfWeekShort, getCycleWeekStart, getCycleWeekNumber } from '../../utils/dates';
+import { getWeekDays, formatShortDate, getDayOfWeekShort, getCycleWeekStart, getCycleWeekNumber, formatDateStr } from '../../utils/dates';
 import { getSlotDailyAmount } from '../../utils/rotation';
 import { Banknote, Users, Calendar, ArrowUpRight, CheckCircle2, Clock, AlertCircle, Plus, CreditCard, Sliders, Layers, MessageCircle } from 'lucide-react';
 import { InviteMemberModal } from '../../components/agent/InviteMemberModal';
@@ -50,6 +50,7 @@ const isConnected = !!payoutSubaccount || !!payoutMomo;
   const currentWeekNumber = getCycleWeekNumber(group.cycleStartDate);
   const currentWeekSlots = schedule.filter((slot) => slot.weekNumber === currentWeekNumber && slot.slotId);
   const currentWeekDays = getWeekDays(activeMonday);
+  const todayStr = formatDateStr(new Date());
   const totalExpectedThisWeek = currentGroupSlots.reduce((total, slot) => total + slot.amountPerWeek, 0);
   const currentWeekPayments = payments.filter((p) => p.groupId === group.id && currentWeekDays.includes(p.paymentDate));
   const totalCollectedThisWeek = currentWeekPayments.filter((p) => p.status === 'paid').reduce((acc, p) => acc + p.amount, 0);
@@ -158,7 +159,11 @@ const isConnected = !!payoutSubaccount || !!payoutMomo;
                       const dayPayments = memWeekPayments.filter((payment) => payment.paymentDate === dStr && payment.status === 'paid');
                       const due = memSlots.reduce((total, slot) => total + getSlotDailyAmount(slot, dStr), 0);
                       const paid = dayPayments.reduce((total, payment) => total + payment.amount, 0);
-                      const status = due > 0 && paid + 0.001 >= due ? 'paid' : 'pending';
+                      const status = due > 0 && paid + 0.001 >= due
+                        ? 'paid'
+                        : due > 0 && dStr < todayStr
+                          ? 'missed'
+                          : 'pending';
                       return (
                         <td key={dStr} style={{ textAlign: 'center' }}>
                           {status === 'paid'? <span className="status-pill paid"><CheckCircle2 size={12} /> Paid</span> : status === 'missed'? <span className="status-pill missed"><AlertCircle size={12} /> Missed</span> : (
