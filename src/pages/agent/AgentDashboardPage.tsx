@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 
 import { useSusu } from '../../context/SusuContext';
-import { getWeekDays, formatShortDate, getDayOfWeekShort } from '../../utils/dates';
+import { getWeekDays, formatShortDate, getDayOfWeekShort, getCycleWeekStart, getCycleWeekNumber } from '../../utils/dates';
+import { getSlotDailyAmount } from '../../utils/rotation';
 import { Banknote, Users, Calendar, ArrowUpRight, CheckCircle2, Clock, AlertCircle, Plus, CreditCard, Sliders, Layers, MessageCircle } from 'lucide-react';
 import { InviteMemberModal } from '../../components/agent/InviteMemberModal';
 import { ManualPayModal } from '../../components/agent/ManualPayModal';
@@ -21,6 +22,7 @@ export const AgentDashboardPage: React.FC<AgentDashboardPageProps> = ({ onNaviga
     activeGroupId,
     setActiveGroupId,
     members,
+    memberSlots,
     schedule,
     payments,
     remindMember
@@ -43,14 +45,19 @@ const maskedMomo = payoutMomo ? payoutMomo.slice(0, 3) + '****' + payoutMomo.sli
 const isConnected = !!payoutSubaccount || !!payoutMomo;
 
   const currentGroupMembers = members.filter((m) => m.groupId === group.id);
-  const currentWeek = schedule.find((s) => s.status === 'current') || schedule[0];
-  const activeMonday = currentWeek? currentWeek.weekStartDate : group.cycleStartDate;
+  const currentGroupSlots = memberSlots.filter((slot) => slot.groupId === group.id && slot.status !== 'defaulted');
+  const activeMonday = getCycleWeekStart(group.cycleStartDate);
+  const currentWeekNumber = getCycleWeekNumber(group.cycleStartDate);
+  const currentWeekSlots = schedule.filter((slot) => slot.weekNumber === currentWeekNumber && slot.slotId);
   const currentWeekDays = getWeekDays(activeMonday);
-  const totalExpectedThisWeek = group.fixedDailyAmount * 7 * currentGroupMembers.length;
+  const totalExpectedThisWeek = currentGroupSlots.reduce((total, slot) => total + slot.amountPerWeek, 0);
   const currentWeekPayments = payments.filter((p) => p.groupId === group.id && currentWeekDays.includes(p.paymentDate));
   const totalCollectedThisWeek = currentWeekPayments.filter((p) => p.status === 'paid').reduce((acc, p) => acc + p.amount, 0);
   const collectionPercentage = Math.round((totalCollectedThisWeek / (totalExpectedThisWeek || 1)) * 100) || 0;
-  const nextPayoutMember = currentWeek? currentGroupMembers.find((m) => m.id === currentWeek.memberId) : currentGroupMembers[0];
+  const nextPayoutLabel = currentWeekSlots.length
+    ? currentWeekSlots.map((slot) => `${slot.slotName} (${slot.memberName})`).join(', ')
+    : 'No payout scheduled this week';
+  const currentWeekPayoutTotal = currentWeekSlots.reduce((total, slot) => total + slot.expectedPoolAmount, 0);
   const agentGroupsList = myGroups;
 
   return (
@@ -121,8 +128,8 @@ const isConnected = !!payoutSubaccount || !!payoutMomo;
         </div>
         <div className="card metric-card">
           <div className="metric-header"><span className="metric-title">Current Payout Recipient</span><Calendar size={20} color="var(--color-gold-600)" /></div>
-          <div className="metric-value" style={{ fontSize: '1.4rem' }}>{nextPayoutMember? nextPayoutMember.name : 'Unassigned'}</div>
-          <div className="metric-sub" style={{ color: 'var(--color-gold-700)', fontWeight: 600 }}>{currentWeek? `Week #${currentWeek.weekNumber} (${group.currency}${currentWeek.expectedPoolAmount.toLocaleString()})` : 'Awaiting members'}</div>
+          <div className="metric-value" style={{ fontSize: '1.4rem' }}>{nextPayoutLabel}</div>
+          <div className="metric-sub" style={{ color: 'var(--color-gold-700)', fontWeight: 600 }}>Week #{currentWeekNumber} · {group.currency}{currentWeekPayoutTotal.toLocaleString()} scheduled</div>
         </div>
         <div className="card metric-card">
           <div className="metric-header"><span className="metric-title">Group Members</span><Users size={20} color="var(--color-emerald-700)" /></div>
@@ -133,7 +140,7 @@ const isConnected = !!payoutSubaccount || !!payoutMomo;
 
       <div className="card" style={{ marginTop: '2rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-          <div><h3 style={{ fontSize: '1.2rem' }}>Active Week Payment Matrix</h3><p style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)' }}>Week #{currentWeek?.weekNumber || 1} ({activeMonday} to {currentWeekDays[6]})</p></div>
+          <div><h3 style={{ fontSize: '1.2rem' }}>Active Week Payment Matrix</h3><p style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)' }}>Week #{currentWeekNumber} ({activeMonday} to {currentWeekDays[6]})</p></div>
           <button className="btn-outline" style={{ fontSize: '0.8rem' }} onClick={() => onNavigate('/agent/payments')}>View Ledger <ArrowUpRight size={14} /></button>
         </div>
         <div className="table-responsive">
@@ -142,14 +149,16 @@ const isConnected = !!payoutSubaccount || !!payoutMomo;
             <tbody>
               {currentGroupMembers.length === 0? <tr><td colSpan={currentWeekDays.length + 2} style={{ textAlign: 'center', padding: '2.5rem 1rem' }}>No members yet. Click + Invite.</td></tr> : currentGroupMembers.map((mem) => {
                 const memWeekPayments = payments.filter(p => p.memberId === mem.id && currentWeekDays.includes(p.paymentDate));
-                const memPaidCount = memWeekPayments.filter(p => p.status === 'paid').length;
-                const memPaidTotal = memPaidCount * group.fixedDailyAmount;
+                const memSlots = currentGroupSlots.filter((slot) => slot.memberId === mem.id);
+                const memPaidTotal = memWeekPayments.filter((payment) => payment.status === 'paid').reduce((total, payment) => total + payment.amount, 0);
                 return (
                   <tr key={mem.id}>
-                    <td><div style={{ fontWeight: 700, cursor: 'pointer' }} onClick={() => onNavigate(`/agent/members/${mem.id}`)}>{mem.name}</div><span style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>Pos #{mem.positionInRotation}</span></td>
+                    <td><div style={{ fontWeight: 700, cursor: 'pointer' }} onClick={() => onNavigate(`/agent/members/${mem.id}`)}>{mem.name}</div><span style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>{memSlots.length} slot{memSlots.length === 1 ? '' : 's'}</span></td>
                     {currentWeekDays.map(dStr => {
-                      const pay = memWeekPayments.find(p => p.paymentDate === dStr);
-                      const status = pay? pay.status : 'pending';
+                      const dayPayments = memWeekPayments.filter((payment) => payment.paymentDate === dStr && payment.status === 'paid');
+                      const due = memSlots.reduce((total, slot) => total + getSlotDailyAmount(slot, dStr), 0);
+                      const paid = dayPayments.reduce((total, payment) => total + payment.amount, 0);
+                      const status = due > 0 && paid + 0.001 >= due ? 'paid' : 'pending';
                       return (
                         <td key={dStr} style={{ textAlign: 'center' }}>
                           {status === 'paid'? <span className="status-pill paid"><CheckCircle2 size={12} /> Paid</span> : status === 'missed'? <span className="status-pill missed"><AlertCircle size={12} /> Missed</span> : (

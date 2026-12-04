@@ -1,26 +1,42 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
-import { X, Send, Copy, Check, Link, Mail, Phone, Key, ShieldCheck } from 'lucide-react';
+import { X, Send, Copy, Check, Mail, Phone, Key, Plus, Trash2 } from 'lucide-react';
+import { MemberSlotDraft } from '../../types/susu';
 
 interface InviteMemberModalProps {
   isOpen: boolean;
   onClose: () => void;
+  allowGroupSelection?: boolean;
 }
 
-export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, onClose }) => {
-  const { inviteMember, group } = useSusu();
+export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, onClose, allowGroupSelection = false }) => {
+  const { inviteMember, group, groups } = useSusu();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [selectedGroupId, setSelectedGroupId] = useState(group?.id || '');
+  const [slots, setSlots] = useState<MemberSlotDraft[]>([]);
+  const [errorMessage, setErrorMessage] = useState('');
   const [generatedInvite, setGeneratedInvite] = useState<{ token: string; inviteUrl: string; uniqueCode: string } | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const targetGroup = groups.find((item) => item.id === selectedGroupId) || group;
+
+  useEffect(() => {
+    if (group && !selectedGroupId) setSelectedGroupId(group.id);
+  }, [group?.id, selectedGroupId]);
+
+  useEffect(() => {
+    if (targetGroup) {
+      setSlots([{ slotName: '', amountPerWeek: 200, payoutWeek: 1 }]);
+    }
+  }, [targetGroup?.id]);
 
   if (!isOpen) return null;
 
    const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!group) {
+    if (!targetGroup) {
       alert('Please create or select an active Susu group first.');
       return;
     }
@@ -28,11 +44,12 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
       alert('Please provide member name and at least an email or phone number.');
       return;
     }
+    setErrorMessage('');
     try {
-      const result = await inviteMember(name, email, phone);
+      const result = await inviteMember(name, email, phone, slots, targetGroup.id);
       setGeneratedInvite(result);
     } catch (err: any) {
-      alert(err.message || 'Failed to invite member');
+      setErrorMessage(err.message || 'Failed to invite member');
     }
   };
 
@@ -54,13 +71,15 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
     setName('');
     setEmail('');
     setPhone('');
+    setSlots(targetGroup ? [{ slotName: '', amountPerWeek: 200, payoutWeek: 1 }] : []);
+    setErrorMessage('');
     setGeneratedInvite(null);
     onClose();
   };
 
   return (
     <div className="modal-overlay">
-      <div className="modal-content" style={{ maxWidth: '520px' }}>
+      <div className="modal-content" style={{ maxWidth: '680px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
             <Key size={20} color="var(--color-gold-600)" />
@@ -71,7 +90,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
           </button>
         </div>
 
-        {!group ? (
+        {!targetGroup ? (
           <div style={{ textAlign: 'center', padding: '2rem 1rem' }}>
             <p style={{ color: 'var(--color-slate-600)', marginBottom: '1.5rem' }}>
               No active group selected. Please create or select a Susu group before inviting members.
@@ -81,14 +100,22 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
         ) : !generatedInvite ? (
           <form onSubmit={handleSubmit}>
             <div style={{ background: 'var(--color-emerald-50)', border: '1px solid var(--color-emerald-200)', borderRadius: '8px', padding: '0.6rem 0.85rem', marginBottom: '1rem', fontSize: '0.82rem', color: 'var(--color-emerald-950)' }}>
-              Inviting to circle: <strong>{group.name}</strong> ({group.currency}{group.fixedDailyAmount}/day)
+              {allowGroupSelection && groups.length > 1 && (
+                <label style={{ display: 'block', marginBottom: '0.5rem' }}>
+                  Choose group:
+                  <select className="form-select" value={selectedGroupId} onChange={(event) => setSelectedGroupId(event.target.value)} style={{ marginTop: '0.25rem' }}>
+                    {groups.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                  </select>
+                </label>
+              )}
+              Inviting to circle: <strong>{targetGroup.name}</strong> ({targetGroup.currency}{targetGroup.fixedDailyAmount}/day base)
             </div>
             <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)', marginBottom: '1.25rem' }}>
-              A <strong>Unique Member Login Code</strong> will be generated. Only this invited individual will be authorized to access the savings portal with this code.
+              One person keeps one login, even when they hold multiple slots. Weekly slot amounts are collected as daily contributions.
             </p>
 
             <div className="form-group">
-              <label className="form-label">Member Full Name *</label>
+              <label className="form-label">Real Person Name *</label>
               <input
                 type="text"
                 className="form-input"
@@ -124,6 +151,52 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
               </div>
             </div>
 
+            <div style={{ borderTop: '1px solid var(--color-slate-200)', paddingTop: '1rem', marginTop: '1rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '0.75rem' }}>
+                <div>
+                  <strong>Member slots</strong>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>1–5 slots. Payout weeks may be shared by different members.</div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-outline"
+                  disabled={slots.length >= 5}
+                  onClick={() => setSlots((current) => [...current, {
+                    slotName: '',
+                    amountPerWeek: current[0]?.amountPerWeek || 200,
+                    payoutWeek: Math.max(0, ...current.map((slot) => slot.payoutWeek)) + 1
+                  }])}
+                >
+                  <Plus size={15} /> Add Another Slot
+                </button>
+              </div>
+              {slots.map((slot, index) => (
+                <div key={index} style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 1fr) minmax(120px, 1fr) minmax(100px, 0.7fr) auto', gap: '0.6rem', alignItems: 'end', padding: '0.75rem', marginBottom: '0.5rem', background: 'var(--color-slate-50)', borderRadius: '8px' }}>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label">Slot Name *</label>
+                    <input className="form-input" value={slot.slotName} required maxLength={60} placeholder="e.g. AMA" onChange={(event) => setSlots((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, slotName: event.target.value } : item))} />
+                  </div>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label">Amount / Week *</label>
+                    <input className="form-input" type="number" min="0.01" step="0.01" required value={slot.amountPerWeek} onChange={(event) => setSlots((current) => current.map((item) => ({ ...item, amountPerWeek: Number(event.target.value) })))} />
+                  </div>
+                  <div className="form-group" style={{ margin: 0 }}>
+                    <label className="form-label">Payout Week *</label>
+                    <input className="form-input" type="number" min="1" step="1" required value={slot.payoutWeek} onChange={(event) => setSlots((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, payoutWeek: Number(event.target.value) } : item))} />
+                  </div>
+                  {slots.length > 1 && (
+                    <button type="button" className="btn-outline" aria-label={`Remove slot ${index + 1}`} onClick={() => setSlots((current) => current.filter((_, itemIndex) => itemIndex !== index))}>
+                      <Trash2 size={16} />
+                    </button>
+                  )}
+                </div>
+              ))}
+              <div style={{ textAlign: 'right', fontWeight: 700, color: 'var(--color-emerald-800)' }}>
+                Total weekly contribution: {targetGroup.currency}{slots.reduce((total, slot) => total + (Number(slot.amountPerWeek) || 0), 0).toFixed(2)}
+              </div>
+            </div>
+
+            {errorMessage && <div role="alert" style={{ marginTop: '1rem', padding: '0.75rem', background: '#fee2e2', color: '#991b1b', borderRadius: '8px' }}>{errorMessage}</div>}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.5rem' }}>
               <button type="button" className="btn-secondary" onClick={handleReset}>
                 Cancel

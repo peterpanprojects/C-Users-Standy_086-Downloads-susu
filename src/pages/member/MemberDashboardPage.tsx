@@ -1,15 +1,16 @@
 import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
-import { getWeekDays, isToday, formatShortDate, getDaysUntil, getDayOfWeekShort } from '../../utils/dates';
+import { getWeekDays, isToday, formatShortDate, getDayOfWeekShort, getCycleWeekStart } from '../../utils/dates';
 import { CreditCard, CheckCircle2, Flame, Calendar, Clock, AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
 import { PaystackModal } from '../../components/member/PaystackModal';
+import { getSlotDailyAmount } from '../../utils/rotation';
 
 interface MemberDashboardPageProps {
   onNavigate: (path: string) => void;
 }
 
 export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavigate }) => {
-  const { activeUser, activeMemberId, members, group, schedule, payments } = useSusu();
+  const { activeUser, activeMemberId, members, memberSlots, group, schedule, payments } = useSusu();
   const [payModalOpen, setPayModalOpen] = useState(false);
   const [selectedDatesToPay, setSelectedDatesToPay] = useState<string[]>([]);
 
@@ -39,23 +40,24 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
     );
   }
 
-  const currentWeek = schedule.find((s) => s.status === 'current') || schedule[0];
-  const activeMonday = currentWeek ? currentWeek.weekStartDate : (group.cycleStartDate || new Date().toISOString().split('T')[0]);
+  const activeMonday = getCycleWeekStart(group.cycleStartDate);
   const currentWeekDays = getWeekDays(activeMonday);
+  const personSlots = memberSlots.filter((slot) => slot.memberId === currentMember.id && slot.groupId === group.id && slot.status !== 'defaulted');
+  const getDayDue = (date: string) => personSlots.reduce((total, slot) => total + getSlotDailyAmount(slot, date), 0);
+  const getDayPaid = (date: string) => payments
+    .filter((payment) => payment.memberId === currentMember.id && payment.paymentDate === date && payment.status === 'paid')
+    .reduce((total, payment) => total + payment.amount, 0);
 
   const todayStr = new Date().toISOString().split('T')[0];
-  const todayPayment = payments.find(
-    (p) => p.memberId === currentMember.id && p.paymentDate === todayStr
-  );
-  const isPaidToday = todayPayment?.status === 'paid';
+  const todayDue = getDayDue(todayStr);
+  const todayPaid = getDayPaid(todayStr);
+  const isPaidToday = todayDue > 0 && todayPaid + 0.001 >= todayDue;
 
-  // Scheduled Payout Week for this member
-  const myPayoutWeek = schedule.find((s) => s.memberId === currentMember.id);
-  const daysUntilPayout = myPayoutWeek ? getDaysUntil(myPayoutWeek.weekStartDate) : 0;
+  const myPayoutWeeks = schedule.filter((week) => week.memberId === currentMember.id && week.slotId);
 
   // Streak calculation (count consecutive paid days)
   const memberPayments = payments.filter((p) => p.memberId === currentMember.id && p.status === 'paid');
-  const streakDays = memberPayments.length;
+  const streakDays = new Set(memberPayments.map((payment) => payment.paymentDate)).size;
 
   const handlePayToday = () => {
     setSelectedDatesToPay([todayStr]);
@@ -65,8 +67,7 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
   const handlePayFullWeek = () => {
     // Unpaid days in active week
     const unpaidDays = currentWeekDays.filter((dStr) => {
-      const p = payments.find((pay) => pay.memberId === currentMember.id && pay.paymentDate === dStr);
-      return !p || p.status !== 'paid';
+      return getDayPaid(dStr) + 0.001 < getDayDue(dStr);
     });
     setSelectedDatesToPay(unpaidDays.length > 0 ? unpaidDays : [todayStr]);
     setPayModalOpen(true);
@@ -81,7 +82,7 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
             <span className="badge-member">MEMBER PORTAL</span>
             <h1 style={{ color: '#fff', fontSize: '1.8rem' }}>Welcome back, {currentMember.name}!</h1>
             <p style={{ color: 'var(--color-slate-200)', fontSize: '0.9rem' }}>
-              Group: <strong>{group.name}</strong> | Daily Contribution: <strong>{group.currency}{group.fixedDailyAmount}</strong>
+              Group: <strong>{group.name}</strong> | Daily Contribution: <strong>{group.currency}{todayDue.toFixed(2)}</strong>
             </p>
           </div>
 
@@ -105,7 +106,7 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
             <div>
               <span style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)', fontWeight: 600 }}>Today's Contribution Status</span>
               <h2 style={{ fontSize: '1.6rem', marginTop: '0.25rem' }}>
-                {isPaidToday ? 'Paid for Today ✓' : `${group.currency}${group.fixedDailyAmount} Due Today`}
+                {isPaidToday ? 'Paid for Today ✓' : `${group.currency}${Math.max(0, todayDue - todayPaid).toFixed(2)} Due Today`}
               </h2>
             </div>
             <div style={{ background: isPaidToday ? 'var(--color-emerald-100)' : 'var(--color-gold-100)', padding: '0.6rem', borderRadius: '12px' }}>
@@ -122,7 +123,7 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
           {!isPaidToday ? (
             <div style={{ display: 'flex', gap: '0.5rem' }}>
               <button className="btn-gold" style={{ flex: 1, justifyContent: 'center' }} onClick={handlePayToday}>
-                Pay Today ({group.currency}{group.fixedDailyAmount})
+                Pay Today ({group.currency}{Math.max(0, todayDue - todayPaid).toFixed(2)})
               </button>
               <button className="btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={handlePayFullWeek}>
                 Pay Full Week
@@ -141,7 +142,7 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
             <div>
               <span style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)', fontWeight: 600 }}>Your Scheduled Payout</span>
               <h2 style={{ fontSize: '1.4rem', marginTop: '0.25rem', color: 'var(--color-emerald-950)' }}>
-                {myPayoutWeek ? `Week #${myPayoutWeek.weekNumber} Recipient` : 'Rotation Active'}
+                {myPayoutWeeks.length ? `${myPayoutWeeks.length} Scheduled Payout${myPayoutWeeks.length === 1 ? '' : 's'}` : 'No Payout Slots'}
               </h2>
             </div>
             <div style={{ background: 'var(--color-slate-100)', padding: '0.6rem', borderRadius: '12px' }}>
@@ -149,14 +150,15 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
             </div>
           </div>
 
-          {myPayoutWeek ? (
+          {myPayoutWeeks.length ? (
             <div>
-              <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-emerald-800)', margin: '0.5rem 0', fontFamily: 'var(--font-heading)' }}>
-                {group.currency}{myPayoutWeek.expectedPoolAmount.toLocaleString()} Pooled Payout
-              </div>
-              <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)', marginBottom: '1rem' }}>
-                Payout Week Dates: <strong>{myPayoutWeek.weekStartDate} to {myPayoutWeek.weekEndDate}</strong>
-              </p>
+              {myPayoutWeeks.map((payout) => (
+                <div key={payout.id} style={{ margin: '0.65rem 0', padding: '0.65rem', borderRadius: '8px', background: 'var(--color-slate-50)' }}>
+                  <strong>{payout.slotName}</strong> · Week #{payout.weekNumber}
+                  <div style={{ color: 'var(--color-emerald-800)', fontWeight: 700 }}>{group.currency}{payout.expectedPoolAmount.toFixed(2)} expected</div>
+                  <small>{payout.weekStartDate} to {payout.weekEndDate}</small>
+                </div>
+              ))}
               <button className="btn-outline" style={{ width: '100%', justifyContent: 'center' }} onClick={() => onNavigate('/member/payout')}>
                 View Rotation Calendar & Schedule <ArrowRight size={14} />
               </button>
@@ -164,10 +166,10 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
           ) : (
             <div style={{ marginTop: '0.75rem' }}>
               <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)', marginBottom: '1rem' }}>
-                You have not selected a weekly payout turn yet. Browse available cycle slots to claim your preferred week.
+                Your agent will set up your payout slots. Contact them if no slots are listed.
               </p>
               <button className="btn-gold" style={{ width: '100%', justifyContent: 'center' }} onClick={() => onNavigate('/member/payout')}>
-                Select Rotation Slot <ArrowRight size={14} />
+                View Payout Calendar <ArrowRight size={14} />
               </button>
             </div>
           )}
@@ -181,10 +183,9 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
         </h3>
         <div className="week-grid">
           {currentWeekDays.map((dStr) => {
-            const pay = payments.find(
-              (p) => p.memberId === currentMember.id && p.paymentDate === dStr
-            );
-            const status = pay ? pay.status : 'pending';
+            const amountDue = getDayDue(dStr);
+            const amountPaid = getDayPaid(dStr);
+            const status = amountPaid + 0.001 >= amountDue && amountDue > 0 ? 'paid' : 'pending';
 
             return (
               <div key={dStr} className={`day-card ${status} ${isToday(dStr) ? 'today-highlight' : ''}`}>

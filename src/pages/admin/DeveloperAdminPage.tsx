@@ -25,6 +25,7 @@ import { EditMemberModal } from '../../components/admin/EditMemberModal';
 import { EditMemberProfileModal } from '../../components/admin/EditMemberProfileModal';
 import { DeleteMemberModal } from '../../components/admin/DeleteMemberModal';
 import { KycDossierModal } from '../../components/admin/KycDossierModal';
+import { InviteMemberModal } from '../../components/agent/InviteMemberModal';
 import { GroupMember, AgentAccount } from '../../types/susu';
 
 interface DeveloperAdminPageProps {
@@ -36,6 +37,7 @@ export const DeveloperAdminPage: React.FC<DeveloperAdminPageProps> = ({ initialT
   const {
     group,
     members,
+    memberSlots,
     payments,
     schedule,
     posts,
@@ -111,6 +113,7 @@ updateAgentPaymentConfigForAgent
   const [isEditMemberOpen, setIsEditMemberOpen] = useState(false);
   const [isEditMemberProfileOpen, setIsEditMemberProfileOpen] = useState(false);
   const [isDeleteMemberOpen, setIsDeleteMemberOpen] = useState(false);
+  const [isInviteMemberOpen, setIsInviteMemberOpen] = useState(false);
 
 // Paystack Subaccount - Super Admin
 const [creatingSub, setCreatingSub] = useState<string | null>(null);
@@ -1278,6 +1281,8 @@ const renderDocumentPreview = (label: string, src?: string) => {
                       ? (assignedAgent.kycData?.fullName || `${assignedAgent.firstName} ${assignedAgent.surname}`.trim() || assignedAgent.email)
                       : 'Unassigned';
                     const groupMembers = members.filter(m => m.groupId === grp.id);
+                    const groupSlots = memberSlots.filter((slot) => slot.groupId === grp.id && slot.status !== 'defaulted');
+                    const weeklySlotTotal = groupSlots.reduce((total, slot) => total + slot.amountPerWeek, 0);
 
                     return (
                       <tr key={grp.id}>
@@ -1292,7 +1297,7 @@ const renderDocumentPreview = (label: string, src?: string) => {
                         <td>{grp.fixedDailyAmount}</td>
                         <td><span className="status-pill active">{grp.currency}</span></td>
                         <td>{grp.cycleStartDate}</td>
-                        <td>{groupMembers.length} Members</td>
+                        <td>{groupMembers.length} Members · {groupSlots.length} Slots<div style={{ fontSize: '0.75rem', color: '#666' }}>{grp.currency}{weeklySlotTotal.toFixed(2)} per week</div></td>
                         <td style={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>{grp.paystackPublicKey || '—'}</td>
                         <td>
                           <span className={`status-pill ${grp.status}`}>{grp.status}</span>
@@ -1490,6 +1495,13 @@ const renderDocumentPreview = (label: string, src?: string) => {
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
               <button
+                onClick={() => setIsInviteMemberOpen(true)}
+                className="btn-gold"
+                style={{ fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+              >
+                <Plus size={14} /> Invite Member
+              </button>
+              <button
                 onClick={() => {
                   setSelectedAgent(agents[0] || agentAccount);
                   setIsAddGroupOpen(true);
@@ -1670,7 +1682,9 @@ const renderDocumentPreview = (label: string, src?: string) => {
                     <tr key={mem.id}>
                       <td>
                         <div style={{ fontWeight: 600 }}>{mem.name}</div>
-                        <div style={{ fontSize: '0.75rem', color: '#666' }}>Position #{mem.positionInRotation}</div>
+                        <div style={{ fontSize: '0.75rem', color: '#666' }}>
+                          {memberSlots.filter((slot) => slot.memberId === mem.id && slot.status !== 'defaulted').map((slot) => `${slot.slotName} (Week ${slot.payoutWeek})`).join(' · ') || 'No slots'}
+                        </div>
                       </td>
                       <td>{mem.email}</td>
                       <td>{mem.phone}</td>
@@ -1883,6 +1897,12 @@ const renderDocumentPreview = (label: string, src?: string) => {
           setIsDeleteMemberOpen(false);
           setSelectedMember(null);
         }}
+      />
+
+      <InviteMemberModal
+        isOpen={isInviteMemberOpen}
+        onClose={() => setIsInviteMemberOpen(false)}
+        allowGroupSelection
       />
 
       {/* KYC Inspection Dossier Modal */}

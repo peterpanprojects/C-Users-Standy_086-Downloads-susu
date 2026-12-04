@@ -1,5 +1,5 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
-import { AgentAccount, AgentPaymentConfig, AppNotification, DailyPayment, FeedPost, GroupMember, LiveSupportConfig, SuperAdminPaymentConfig, SusuGroup } from '../types/susu';
+import { AgentAccount, AgentPaymentConfig, AppNotification, DailyPayment, FeedPost, GroupMember, LiveSupportConfig, MemberSlot, MemberSlotDraft, SuperAdminPaymentConfig, SusuGroup } from '../types/susu';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || '';
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
@@ -12,6 +12,7 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
 
 export interface DatabaseState {
   group: SusuGroup | null; groups?: SusuGroup[]; members: GroupMember[]; payments: DailyPayment[];
+  memberSlots: MemberSlot[];
   posts: FeedPost[]; agentAccount: AgentAccount | null; agents?: AgentAccount[];
   agentPaymentConfig: AgentPaymentConfig | null; agentPaymentConfigs?: Record<string, AgentPaymentConfig>;
   platformPaymentConfig: SuperAdminPaymentConfig | null; liveSupportConfig: LiveSupportConfig | null; notifications: AppNotification[];
@@ -192,11 +193,11 @@ export const DatabaseService = {
     return { agentId: result.agentId, reference: result.reference };
   },
 
-  async initializePaystackRedirect(memberId: string, groupId: string, dates: string[]): Promise<string> {
+  async initializePaystackRedirect(memberId: string, groupId: string, dates: string[], slotIds: string[]): Promise<string> {
     const response = await fetch('/api/paystack/checkout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'initialize', memberId, groupId, dates })
+      body: JSON.stringify({ action: 'initialize', memberId, groupId, dates, slotIds })
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result?.error || 'Unable to start Paystack checkout.');
@@ -233,6 +234,7 @@ export const DatabaseService = {
       id: payment.id,
       groupId: payment.group_id,
       memberId: payment.member_id,
+      slotId: payment.slot_id || undefined,
       paymentDate: payment.payment_date,
       amount: Number(payment.amount),
       platformFee: Number(payment.platform_fee || 0),
@@ -287,6 +289,7 @@ export const DatabaseService = {
         const [
           groupsRes,
           membersRes,
+          memberSlotsRes,
           paymentsRes,
           postsRes,
           agentRes,
@@ -297,6 +300,7 @@ export const DatabaseService = {
         ] = await Promise.all([
           supabase.from('susu_groups').select('*').order('created_at', { ascending: false }),
           supabase.from('group_members').select('*').order('position_in_rotation', { ascending: true }),
+          supabase.from('member_slots').select('*').order('payout_week', { ascending: true }),
           supabase.from('daily_payments').select('*'),
           supabase.from('feed_posts').select('*').order('created_at', { ascending: false }),
           supabase.from('agent_accounts').select('id, first_name, surname, email, phone, is_otp_verified, is_kyc_submitted, is_activated, activation_fee_amount, activation_paid_at, activation_tx_ref, admin_approval_status, admin_approved_at, admin_review_notes, license_number, kyc_data, created_at').order('created_at', { ascending: false }),
@@ -305,6 +309,10 @@ export const DatabaseService = {
           supabase.from('notifications').select('*').order('created_at', { ascending: false }),
           supabase.from('agent_messages').select('*').order('created_at', { ascending: true })
         ]);
+
+        if (memberSlotsRes.error) {
+          throw new Error(`Failed to load member slots: ${memberSlotsRes.error.message}. Apply the member slots migration and retry.`);
+        }
 
         const groupsList: SusuGroup[] = (groupsRes.data || []).map((g: any) => ({
           id: g.id, name: g.name, agentId: g.agent_id, fixedDailyAmount: Number(g.fixed_daily_amount),
@@ -376,11 +384,39 @@ export const DatabaseService = {
           if (vals.length === 1) agentPaymentConfig = vals[0] as AgentPaymentConfig;
         }
 
+        const mappedMembers: GroupMember[] = (membersRes.data || []).map((m: any) => ({
+          id: m.id,
+          groupId: m.group_id,
+          userId: m.user_id,
+          name: m.name,
+          email: m.email,
+          phone: m.phone,
+          avatarUrl: m.avatar_url || '',
+          inviteStatus: m.invite_status,
+          inviteToken: m.invite_token,
+          uniqueCode: m.unique_code,
+          joinedAt: m.joined_at,
+          positionInRotation: m.position_in_rotation,
+          reliabilityScore: m.reliability_score,
+          slotLocked: m.slot_locked ?? (m.invite_status === 'active')
+        }));
+        const mappedMemberSlots: MemberSlot[] = (memberSlotsRes.data || []).map((slot: any) => ({
+          id: slot.id,
+          memberId: slot.member_id,
+          groupId: slot.group_id,
+          slotName: slot.slot_name,
+          amountPerWeek: Number(slot.amount_per_week),
+          payoutWeek: Number(slot.payout_week),
+          status: slot.status,
+          createdAt: slot.created_at
+        }));
+
         return {
           group: groupsList[0] || null,
           groups: groupsList,
-          members: (membersRes.data || []).map((m: any) => ({ id: m.id, groupId: m.group_id, userId: m.user_id, name: m.name, email: m.email, phone: m.phone, avatarUrl: m.avatar_url || '', inviteStatus: m.invite_status, inviteToken: m.invite_token, uniqueCode: m.unique_code, joinedAt: m.joined_at, positionInRotation: m.position_in_rotation, reliabilityScore: m.reliability_score, slotLocked: m.slot_locked ?? (m.invite_status === 'active') })),
-          payments: (paymentsRes.data || []).map((p: any) => ({ id: p.id, groupId: p.group_id, memberId: p.member_id, paymentDate: p.payment_date, amount: Number(p.amount), platformFee: Number(p.platform_fee || 0), status: p.status, paymentMethod: p.payment_method, paystackReference: p.paystack_reference, paidAt: p.paid_at })),
+          members: mappedMembers,
+          memberSlots: mappedMemberSlots,
+          payments: (paymentsRes.data || []).map((p: any) => ({ id: p.id, groupId: p.group_id, memberId: p.member_id, slotId: p.slot_id || undefined, paymentDate: p.payment_date, amount: Number(p.amount), platformFee: Number(p.platform_fee || 0), status: p.status, paymentMethod: p.payment_method, paystackReference: p.paystack_reference, paidAt: p.paid_at })),
           posts: (postsRes.data || []).map((post: any) => ({
             id: post.id,
             authorName: post.author_name,
@@ -416,9 +452,12 @@ export const DatabaseService = {
             read: Boolean(message.read)
           })),
         } as any;
-      } catch (err) { console.error('Supabase load failed:', err); }
+      } catch (err) {
+        console.error('Supabase load failed:', err);
+        throw err instanceof Error ? err : new Error('Failed to load Susu data from Supabase.');
+      }
     }
-    return { group: null, groups: [], members: [], payments: [], posts: [], agentAccount: null, agents: [], agentPaymentConfig: null, platformPaymentConfig: null, liveSupportConfig: null, notifications: [] };
+    return { group: null, groups: [], members: [], memberSlots: [], payments: [], posts: [], agentAccount: null, agents: [], agentPaymentConfig: null, platformPaymentConfig: null, liveSupportConfig: null, notifications: [] };
   },
 
   async savePlatformPaymentConfig(config: SuperAdminPaymentConfig): Promise<void> {
@@ -441,6 +480,7 @@ export const DatabaseService = {
       id: payment.id,
       group_id: payment.groupId,
       member_id: payment.memberId,
+      slot_id: payment.slotId || null,
       payment_date: payment.paymentDate,
       amount: payment.amount,
       platform_fee: payment.platformFee || 0,
@@ -557,6 +597,7 @@ export const DatabaseService = {
           id: p.id,
           group_id: p.groupId,
           member_id: p.memberId,
+          slot_id: p.slotId || null,
           payment_date: p.paymentDate,
           amount: p.amount,
           platform_fee: p.platformFee || 0,
@@ -702,6 +743,42 @@ export const DatabaseService = {
       console.error('addMember failed:', error);
       throw error;
     }
+  },
+  async addMemberSlots(memberId: string, groupId: string, slots: MemberSlotDraft[]): Promise<MemberSlot[]> {
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const rows = slots.map((slot) => ({
+      member_id: memberId,
+      group_id: groupId,
+      slot_name: slot.slotName.trim(),
+      amount_per_week: slot.amountPerWeek,
+      payout_week: slot.payoutWeek,
+      status: 'active'
+    }));
+    const { data, error } = await supabase.from('member_slots').insert(rows).select('*');
+    if (error) throw new Error(`Failed to save member slots: ${error.message}`);
+    if (!data || data.length !== rows.length) {
+      throw new Error('Supabase did not confirm every requested member slot.');
+    }
+    return (data || []).map((slot: any) => ({
+      id: slot.id,
+      memberId: slot.member_id,
+      groupId: slot.group_id,
+      slotName: slot.slot_name,
+      amountPerWeek: Number(slot.amount_per_week),
+      payoutWeek: Number(slot.payout_week),
+      status: slot.status,
+      createdAt: slot.created_at
+    }));
+  },
+  async updateMemberSlotStatus(slotId: string, status: MemberSlot['status']): Promise<void> {
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const { error } = await supabase.from('member_slots').update({ status }).eq('id', slotId);
+    if (error) throw new Error(`Failed to update payout slot: ${error.message}`);
+  },
+  async deleteMember(memberId: string): Promise<void> {
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const { error } = await supabase.from('group_members').delete().eq('id', memberId);
+    if (error) throw new Error(`Failed to remove incomplete member record: ${error.message}`);
   },
   async deleteAgent(agentId: string): Promise<void> { if (supabase) await supabase.from('agent_accounts').delete().eq('id', agentId); },
   async deleteGroup(groupId: string): Promise<void> { if (supabase) { await supabase.from('susu_groups').delete().eq('id', groupId); await supabase.from('group_members').delete().eq('group_id', groupId); } },

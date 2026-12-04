@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
-import { Plus, Copy, Check, Trash2, Banknote, UserCheck, Mail, Phone, ExternalLink, Key, Send, Bell, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Plus, Copy, Check, Trash2, Banknote, UserCheck, Mail, Phone, ExternalLink, Key, Send, Bell, CheckCircle2, AlertCircle, Search } from 'lucide-react';
 import { InviteMemberModal } from '../../components/agent/InviteMemberModal';
 import { ManualPayModal } from '../../components/agent/ManualPayModal';
 import { EditMemberModal } from '../../components/admin/EditMemberModal';
@@ -8,6 +8,7 @@ import { EditMemberProfileModal } from '../../components/admin/EditMemberProfile
 import { DeleteMemberModal } from '../../components/admin/DeleteMemberModal';
 import { GroupMember } from '../../types/susu';
 import { formatDateStr } from '../../utils/dates';
+import { getSlotDailyAmount } from '../../utils/rotation';
 
 interface MembersListPageProps {
   onNavigate: (path: string) => void;
@@ -16,6 +17,7 @@ interface MembersListPageProps {
 export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) => {
   const {
     members,
+    memberSlots,
     payments,
     removeMember,
     getMemberReliability,
@@ -32,6 +34,7 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [copiedTokenId, setCopiedTokenId] = useState<string | null>(null);
   const [reminderSentId, setReminderSentId] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
 
   const [selectedMember, setSelectedMember] = useState<GroupMember | null>(null);
   const [isEditOpen, setIsEditOpen] = useState(false);
@@ -59,7 +62,12 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
     );
   }
 
-  const displayMembers = members.filter((m) => m.groupId === group.id);
+  const displayMembers = members.filter((member) => {
+    if (member.groupId !== group.id) return false;
+    const query = searchTerm.trim().toLocaleLowerCase();
+    return !query || member.name.toLocaleLowerCase().includes(query) ||
+      memberSlots.some((slot) => slot.memberId === member.id && slot.slotName.toLocaleLowerCase().includes(query));
+  });
 
   const handleCopyCode = (code: string, id: string) => {
     navigator.clipboard.writeText(code);
@@ -144,6 +152,19 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
         </div>
       </div>
 
+      <div style={{ position: 'relative', maxWidth: '420px', marginBottom: '1rem' }}>
+        <Search size={16} style={{ position: 'absolute', left: '12px', top: '13px', color: 'var(--color-slate-400)' }} />
+        <input
+          type="search"
+          className="form-input"
+          aria-label="Search members and slot names"
+          placeholder="Search by person or slot name"
+          value={searchTerm}
+          onChange={(event) => setSearchTerm(event.target.value)}
+          style={{ paddingLeft: '2.25rem' }}
+        />
+      </div>
+
       {/* Members Record Table */}
       <div className="card">
         <div className="table-responsive">
@@ -169,9 +190,13 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
               ) : (
                 displayMembers.map((mem) => {
                   const score = getMemberReliability(mem.id);
+                  const personSlots = memberSlots.filter((slot) => slot.memberId === mem.id && slot.status !== 'defaulted');
                   // Check today's payment
-                  const todayPayment = payments.find((p) => p.memberId === mem.id && p.paymentDate === todayStr);
-                  const isPaidToday = todayPayment && todayPayment.status === 'paid';
+                  const todayPaidAmount = payments
+                    .filter((payment) => payment.memberId === mem.id && payment.paymentDate === todayStr && payment.status === 'paid')
+                    .reduce((total, payment) => total + payment.amount, 0);
+                  const todayDueAmount = personSlots.reduce((total, slot) => total + getSlotDailyAmount(slot, todayStr), 0);
+                  const isPaidToday = todayDueAmount > 0 && todayPaidAmount + 0.001 >= todayDueAmount;
 
                   return (
                     <tr key={mem.id}>
@@ -216,6 +241,13 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
                             <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)', display: 'flex', gap: '0.75rem', marginTop: '0.15rem' }}>
                               <span><Mail size={12} /> {mem.email || 'No email'}</span>
                               <span><Phone size={12} /> {mem.phone}</span>
+                            </div>
+                            <div style={{ marginTop: '0.45rem', fontSize: '0.75rem', color: 'var(--color-slate-600)' }}>
+                              <strong>{personSlots.length} slot{personSlots.length === 1 ? '' : 's'}</strong>
+                              {' · '}Total weekly: <strong>{group.currency}{personSlots.reduce((total, slot) => total + slot.amountPerWeek, 0).toFixed(2)}</strong>
+                              {personSlots.map((slot) => (
+                                <div key={slot.id} style={{ marginLeft: '0.35rem' }}>↳ {slot.slotName} - Week {slot.payoutWeek}</div>
+                              ))}
                             </div>
                           </div>
                         </div>

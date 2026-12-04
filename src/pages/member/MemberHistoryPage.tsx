@@ -3,7 +3,7 @@ import { useSusu } from '../../context/SusuContext';
 import { CheckCircle2, AlertCircle, Clock, CreditCard, Banknote } from 'lucide-react';
 
 export const MemberHistoryPage: React.FC = () => {
-  const { activeMemberId, members, payments, group } = useSusu();
+  const { activeMemberId, members, memberSlots, payments, group } = useSusu();
   const currentMember = members.find((m) => m.id === activeMemberId) || members[0];
 
   if (!currentMember || !group) {
@@ -20,8 +20,8 @@ export const MemberHistoryPage: React.FC = () => {
   }
 
   const myPayments = payments.filter((p) => p.memberId === currentMember.id);
-  const paidCount = myPayments.filter((p) => p.status === 'paid').length;
-  const totalContributed = paidCount * group.fixedDailyAmount;
+  const totalContributed = myPayments.filter((payment) => payment.status === 'paid').reduce((total, payment) => total + payment.amount, 0);
+  const daysPaid = new Set(myPayments.filter((payment) => payment.status === 'paid').map((payment) => payment.paymentDate)).size;
 
   return (
     <div className="member-history-page">
@@ -42,7 +42,7 @@ export const MemberHistoryPage: React.FC = () => {
         <div className="card">
           <span style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)' }}>Days Paid</span>
           <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-emerald-950)', fontFamily: 'var(--font-heading)' }}>
-            {paidCount} Days
+            {daysPaid} Days
           </div>
         </div>
       </div>
@@ -53,6 +53,7 @@ export const MemberHistoryPage: React.FC = () => {
             <thead>
               <tr>
                 <th>Date</th>
+                <th>Slot</th>
                 <th>Amount</th>
                 <th>Payment Method</th>
                 <th>Paystack Reference</th>
@@ -62,7 +63,7 @@ export const MemberHistoryPage: React.FC = () => {
             <tbody>
               {myPayments.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--color-slate-500)' }}>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: '1.5rem', color: 'var(--color-slate-500)' }}>
                     No contributions recorded yet.
                   </td>
                 </tr>
@@ -70,6 +71,7 @@ export const MemberHistoryPage: React.FC = () => {
                 myPayments.map((p) => (
                   <tr key={p.id}>
                     <td><strong>{p.paymentDate}</strong></td>
+                    <td>{memberSlots.find((slot) => slot.id === p.slotId)?.slotName || 'Legacy contribution'}</td>
                     <td>{group.currency}{p.amount}</td>
                     <td>
                       {p.paymentMethod === 'cash_override' ? (

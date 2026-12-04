@@ -1,5 +1,74 @@
-import { GroupMember, PayoutScheduleWeek, PayoutWeekStatus } from '../types/susu';
-import { addDays, formatDateStr, isPast } from './dates';
+import { GroupMember, MemberSlot, PayoutScheduleWeek, PayoutWeekStatus } from '../types/susu';
+import { addDays, formatDateStr } from './dates';
+
+export function getSlotDailyAmount(slot: Pick<MemberSlot, 'amountPerWeek'>, date: string): number {
+  const weeklyCents = Math.round(slot.amountPerWeek * 100);
+  const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+  const mondayFirstDay = (weekday + 6) % 7;
+  const baseCents = Math.floor(weeklyCents / 7);
+  const extraCents = weeklyCents % 7;
+  return (baseCents + (mondayFirstDay < extraCents ? 1 : 0)) / 100;
+}
+
+export function generateSlotPayoutSchedule(
+  groupId: string,
+  cycleStartDate: string,
+  slots: MemberSlot[],
+  members: GroupMember[]
+): PayoutScheduleWeek[] {
+  const activeSlots = slots.filter((slot) => slot.status !== 'defaulted');
+  const totalWeeks = Math.max(1, activeSlots.length, ...activeSlots.map((slot) => slot.payoutWeek));
+  const todayStr = formatDateStr(new Date());
+  const schedule: PayoutScheduleWeek[] = [];
+
+  for (let weekNumber = 1; weekNumber <= totalWeeks; weekNumber++) {
+    const weekStartDate = addDays(cycleStartDate, (weekNumber - 1) * 7);
+    const weekEndDate = addDays(weekStartDate, 6);
+    const weekSlots = activeSlots.filter((slot) => slot.payoutWeek === weekNumber);
+    const statusForWeek = (): PayoutWeekStatus => {
+      if (todayStr > weekEndDate) return 'overdue';
+      if (todayStr >= weekStartDate && todayStr <= weekEndDate) return 'current';
+      return 'upcoming';
+    };
+
+    if (weekSlots.length === 0) {
+      schedule.push({
+        id: `schedule-week-${weekNumber}`,
+        groupId,
+        memberId: '',
+        memberName: 'Available Slot',
+        weekNumber,
+        weekStartDate,
+        weekEndDate,
+        status: statusForWeek(),
+        expectedPoolAmount: 0,
+        isAvailable: true
+      });
+      continue;
+    }
+
+    for (const slot of weekSlots) {
+      const member = members.find((candidate) => candidate.id === slot.memberId);
+      schedule.push({
+        id: `schedule-slot-${slot.id}`,
+        groupId,
+        memberId: slot.memberId,
+        memberName: member?.name || 'Unknown Member',
+        slotId: slot.id,
+        slotName: slot.slotName,
+        amountPerWeek: slot.amountPerWeek,
+        weekNumber,
+        weekStartDate,
+        weekEndDate,
+        status: slot.status === 'paid_out' ? 'paid_out' : statusForWeek(),
+        expectedPoolAmount: slot.amountPerWeek * totalWeeks,
+        isAvailable: false
+      });
+    }
+  }
+
+  return schedule;
+}
 
 /**
  * Recalculate or generate N payout schedule weeks for a Susu Group

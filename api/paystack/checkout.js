@@ -89,6 +89,15 @@ function parseMetadataInteger(value) {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
+function getDailyAmountMinor(slot, date) {
+  const weeklyAmountMinor = Math.round(Number(slot.amount_per_week) * 100);
+  const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+  const mondayFirstDay = (weekday + 6) % 7;
+  const baseAmountMinor = Math.floor(weeklyAmountMinor / 7);
+  const extraCentCount = weeklyAmountMinor % 7;
+  return baseAmountMinor + (mondayFirstDay < extraCentCount ? 1 : 0);
+}
+
 async function initializeCheckout(request, response, supabase, secretKey) {
   const { memberId, groupId, dates } = request.body || {};
   if (
@@ -119,16 +128,45 @@ async function initializeCheckout(request, response, supabase, secretKey) {
     return response.status(404).json({ error: 'This Susu group is not active.' });
   }
 
+  const requestedSlotIds = request.body?.slotIds;
+  if (
+    requestedSlotIds !== undefined &&
+    (!Array.isArray(requestedSlotIds) ||
+      requestedSlotIds.length < 1 ||
+      requestedSlotIds.length > 5 ||
+      requestedSlotIds.some(id => typeof id !== 'string') ||
+      new Set(requestedSlotIds).size !== requestedSlotIds.length)
+  ) {
+    return response.status(400).json({ error: 'Select one to five valid member slots.' });
+  }
+
+  let slotQuery = supabase
+    .from('member_slots')
+    .select('id, amount_per_week, status')
+    .eq('member_id', memberId)
+    .eq('group_id', groupId)
+    .neq('status', 'defaulted');
+  if (requestedSlotIds) slotQuery = slotQuery.in('id', requestedSlotIds);
+  const { data: slots, error: slotsError } = await slotQuery;
+  if (slotsError) throw slotsError;
+  if (!slots?.length || (requestedSlotIds && slots.length !== requestedSlotIds.length)) {
+    return response.status(404).json({ error: 'One or more active contribution slots could not be found.' });
+  }
+
   const { data: existingPayments, error: paymentsError } = await supabase
     .from('daily_payments')
-    .select('payment_date')
-    .eq('member_id', memberId)
+    .select('slot_id, payment_date')
+    .in('slot_id', slots.map(slot => slot.id))
     .eq('group_id', groupId)
     .eq('status', 'paid')
     .in('payment_date', dates);
   if (paymentsError) throw paymentsError;
-  if (existingPayments?.length) {
-    return response.status(409).json({ error: 'One or more selected dates have already been paid. Refresh your payment page and try again.' });
+  const paidPairs = new Set((existingPayments || []).map(payment => `${payment.slot_id}:${payment.payment_date}`));
+  const contributions = slots.flatMap(slot => dates
+    .filter(date => !paidPairs.has(`${slot.id}:${date}`))
+    .map(date => ({ slotId: slot.id, date, amountMinor: getDailyAmountMinor(slot, date) })));
+  if (!contributions.length) {
+    return response.status(409).json({ error: 'All selected slot contributions are already paid. Refresh your payment page.' });
   }
 
   const { data: feeConfig, error: feeConfigError } = await supabase
@@ -142,11 +180,10 @@ async function initializeCheckout(request, response, supabase, secretKey) {
     throw new Error('The platform payment fee is invalid.');
   }
 
-  const dailyAmountMinor = Math.round(Number(group.fixed_daily_amount) * 100);
-  if (!Number.isSafeInteger(dailyAmountMinor) || dailyAmountMinor <= 0) {
-    throw new Error('The group contribution amount is invalid.');
+  const contributionMinor = contributions.reduce((total, contribution) => total + contribution.amountMinor, 0);
+  if (!Number.isSafeInteger(contributionMinor) || contributionMinor <= 0) {
+    throw new Error('The selected slot contribution amount is invalid.');
   }
-  const contributionMinor = dailyAmountMinor * dates.length;
   const feeMinor = Math.round(contributionMinor * feePercent / 100);
   const totalMinor = contributionMinor + feeMinor;
   const currency = normalizeCurrency(group.currency);
@@ -157,11 +194,12 @@ async function initializeCheckout(request, response, supabase, secretKey) {
   const email = member.email?.trim() || 'member@susu.platform';
   const metadata = {
     susu_payment: {
-      version: 1,
+      version: 2,
       memberId,
       groupId,
-      dates,
-      dailyAmountMinor,
+      contributions,
+      slotIds: slots.map(slot => slot.id),
+      contributionMinor,
       feeMinor,
       totalMinor,
       currency
@@ -208,6 +246,13 @@ async function verifyCheckout(request, response, supabase, secretKey, setFailure
         ...rawIntent,
         version: parseMetadataInteger(rawIntent.version),
         dailyAmountMinor: parseMetadataInteger(rawIntent.dailyAmountMinor),
+        contributions: Array.isArray(rawIntent.contributions)
+          ? rawIntent.contributions.map(contribution => ({
+              ...contribution,
+              amountMinor: parseMetadataInteger(contribution?.amountMinor)
+            }))
+          : rawIntent.contributions,
+        contributionMinor: parseMetadataInteger(rawIntent.contributionMinor),
         feeMinor: parseMetadataInteger(rawIntent.feeMinor),
         totalMinor: parseMetadataInteger(rawIntent.totalMinor)
       }
@@ -216,23 +261,50 @@ async function verifyCheckout(request, response, supabase, secretKey, setFailure
   if (!intent || typeof intent !== 'object') {
     mismatchReasons.push('checkout_metadata_missing');
   } else {
-    if (intent.version !== 1) mismatchReasons.push('metadata_version');
+    if (![1, 2].includes(intent.version)) mismatchReasons.push('metadata_version');
     if (typeof intent.memberId !== 'string' || typeof intent.groupId !== 'string') {
       mismatchReasons.push('metadata_member_group');
     }
-    const hasValidDates = validPaymentDates(intent.dates);
-    if (!hasValidDates) mismatchReasons.push('metadata_dates');
-    if (
-      !Number.isSafeInteger(intent.dailyAmountMinor) ||
-      intent.dailyAmountMinor <= 0 ||
-      !Number.isSafeInteger(intent.feeMinor) ||
-      intent.feeMinor < 0 ||
-      !Number.isSafeInteger(intent.totalMinor)
+    if (intent.version === 1) {
+      const hasValidDates = validPaymentDates(intent.dates);
+      if (!hasValidDates) mismatchReasons.push('metadata_dates');
+      if (!Number.isSafeInteger(intent.dailyAmountMinor) || intent.dailyAmountMinor <= 0) {
+        mismatchReasons.push('metadata_amount_fields');
+      } else if (
+        hasValidDates &&
+        intent.totalMinor !== intent.dailyAmountMinor * intent.dates.length + intent.feeMinor
+      ) {
+        mismatchReasons.push('metadata_total');
+      }
+    } else if (
+      !Array.isArray(intent.contributions) ||
+      intent.contributions.length < 1 ||
+      intent.contributions.length > 35 ||
+      intent.contributions.some(contribution =>
+        !contribution ||
+        typeof contribution.slotId !== 'string' ||
+        typeof contribution.date !== 'string' ||
+        !validPaymentDates([contribution.date]) ||
+        !Number.isSafeInteger(contribution.amountMinor) ||
+        contribution.amountMinor <= 0
+      ) ||
+      new Set(intent.contributions.map(contribution => `${contribution.slotId}:${contribution.date}`)).size !== intent.contributions.length ||
+      !Array.isArray(intent.slotIds) ||
+      intent.slotIds.length < 1 ||
+      intent.slotIds.length > 5 ||
+      intent.slotIds.some(slotId => typeof slotId !== 'string') ||
+      new Set(intent.slotIds).size !== intent.slotIds.length ||
+      intent.contributions.some(contribution => !intent.slotIds.includes(contribution.slotId)) ||
+      !Number.isSafeInteger(intent.contributionMinor) ||
+      intent.contributionMinor <= 0
     ) {
+      mismatchReasons.push('metadata_contributions');
+    }
+    if (!Number.isSafeInteger(intent.feeMinor) || intent.feeMinor < 0 || !Number.isSafeInteger(intent.totalMinor)) {
       mismatchReasons.push('metadata_amount_fields');
     } else if (
-      hasValidDates &&
-      intent.totalMinor !== intent.dailyAmountMinor * intent.dates.length + intent.feeMinor
+      intent.version === 2 &&
+      intent.totalMinor !== intent.contributionMinor + intent.feeMinor
     ) {
       mismatchReasons.push('metadata_total');
     }
@@ -260,28 +332,86 @@ async function verifyCheckout(request, response, supabase, secretKey, setFailure
     return response.status(404).json({ error: 'The member for this payment could not be found.' });
   }
 
+  let slotIds;
+  let contributions;
+  if (intent.version === 2) {
+    slotIds = intent.slotIds;
+    const { data: slots, error: slotsError } = await supabase
+      .from('member_slots')
+      .select('id, amount_per_week, status')
+      .eq('member_id', intent.memberId)
+      .eq('group_id', intent.groupId)
+      .in('id', slotIds)
+      .neq('status', 'defaulted');
+    if (slotsError) throw slotsError;
+    if (!slots || slots.length !== slotIds.length) {
+      return response.status(404).json({ error: 'One or more payment slots no longer belong to this member.' });
+    }
+    const slotsById = new Map(slots.map(slot => [slot.id, slot]));
+    contributions = intent.contributions;
+    const calculatedContributionMinor = contributions.reduce((total, contribution) => {
+      const slot = slotsById.get(contribution.slotId);
+      if (!slot || getDailyAmountMinor(slot, contribution.date) !== contribution.amountMinor) {
+        return Number.NaN;
+      }
+      return total + contribution.amountMinor;
+    }, 0);
+    if (calculatedContributionMinor !== intent.contributionMinor) {
+      return response.status(422).json({ error: 'The contribution slot amounts changed after checkout was created.' });
+    }
+  } else {
+    const { data: legacySlots, error: legacySlotsError } = await supabase
+      .from('member_slots')
+      .select('id')
+      .eq('member_id', intent.memberId)
+      .eq('group_id', intent.groupId)
+      .neq('status', 'defaulted')
+      .order('created_at', { ascending: true })
+      .limit(1);
+    if (legacySlotsError) throw legacySlotsError;
+    if (!legacySlots?.length) {
+      return response.status(404).json({ error: 'The contribution slot for this payment could not be found.' });
+    }
+    slotIds = [legacySlots[0].id];
+    contributions = intent.dates.map(date => ({
+      slotId: legacySlots[0].id,
+      date,
+      amountMinor: intent.dailyAmountMinor
+    }));
+  }
+
   setFailureStage('existing_payment_lookup');
   const { data: existingPayments, error: existingError } = await supabase
     .from('daily_payments')
-    .select('payment_date, paystack_reference')
-    .eq('member_id', intent.memberId)
+    .select('slot_id, payment_date, paystack_reference, payment_method')
+    .in('slot_id', slotIds)
     .eq('group_id', intent.groupId)
     .eq('status', 'paid')
-    .in('payment_date', intent.dates);
+    .in('payment_date', [...new Set(contributions.map(contribution => contribution.date))]);
   if (existingError) throw existingError;
-  if (existingPayments?.some(payment => payment.paystack_reference !== reference)) {
+  const existingByPair = new Map((existingPayments || []).map(payment => [
+    `${payment.slot_id}:${payment.payment_date}`,
+    payment
+  ]));
+  const retryHasReferenceAnchor = (existingPayments || []).some(payment => payment.paystack_reference === reference);
+  if (contributions.some(contribution => {
+    const existing = existingByPair.get(`${contribution.slotId}:${contribution.date}`);
+    if (!existing || existing.paystack_reference === reference) return false;
+    if (existing.paystack_reference) return true;
+    return existing.payment_method !== 'paystack' || !retryHasReferenceAnchor;
+  })) {
     return response.status(409).json({ error: 'A selected contribution date has already been paid by another transaction. Contact support before trying again.' });
   }
 
   const paidAt = transaction.paid_at || new Date().toISOString();
-  const dailyAmount = intent.dailyAmountMinor / 100;
   const platformFee = intent.feeMinor / 100;
-  const rows = intent.dates.map((date, index) => ({
-    id: `pay-${intent.memberId}-${date}`,
+  const rows = contributions.map((contribution, index) => ({
+    id: `pay-${contribution.slotId}-${contribution.date}`,
     group_id: intent.groupId,
     member_id: intent.memberId,
-    payment_date: date,
-    amount: dailyAmount,
+    slot_id: contribution.slotId,
+    payment_date: contribution.date,
+    amount: contribution.amountMinor / 100,
     platform_fee: index === 0 ? platformFee : 0,
     status: 'paid',
     payment_method: 'paystack',
@@ -291,7 +421,7 @@ async function verifyCheckout(request, response, supabase, secretKey, setFailure
   setFailureStage('record_contributions');
   const { error: saveError } = await supabase
     .from('daily_payments')
-    .upsert(rows, { onConflict: 'group_id,member_id,payment_date' });
+    .upsert(rows, { onConflict: 'id' });
   if (saveError) {
     console.error('Paystack contribution recording failed:', saveError.code);
     return response.status(502).json({
@@ -302,7 +432,7 @@ async function verifyCheckout(request, response, supabase, secretKey, setFailure
   }
 
   return response.status(200).json({
-    paidDates: intent.dates,
+    paidDates: [...new Set(contributions.map(contribution => contribution.date))],
     reference,
     paidAt,
     memberId: intent.memberId,

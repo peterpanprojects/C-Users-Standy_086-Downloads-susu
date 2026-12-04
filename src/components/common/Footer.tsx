@@ -57,6 +57,11 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
           <p className="footer-disclaimer">
             Fund contributions are collected daily Monday through Sunday via Paystack or direct agent cash overrides. Payouts are distributed weekly according to the pre-scheduled rotation calendar.
           </p>
+          <nav className="footer-legal-links" aria-label="Legal policies">
+            <button onClick={() => onNavigate('/terms-of-service')}>Terms of Service</button>
+            <button onClick={() => onNavigate('/refund-policy')}>Refund Policy</button>
+            <button onClick={() => onNavigate('/privacy-policy')}>Privacy Policy</button>
+          </nav>
         </div>
       </div>
 
@@ -159,6 +164,25 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
           max-width: 800px;
           font-size: 0.75rem;
           opacity: 0.75;
+        }
+        .footer-legal-links {
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: center;
+          gap: 1rem;
+          margin-top: 0.4rem;
+        }
+        .footer-legal-links button {
+          background: transparent;
+          border: 0;
+          padding: 0;
+          color: var(--color-slate-300);
+          font-size: 0.8rem;
+          cursor: pointer;
+        }
+        .footer-legal-links button:hover {
+          color: var(--color-gold-300);
+          text-decoration: underline;
         }
       `}</style>
     </footer>

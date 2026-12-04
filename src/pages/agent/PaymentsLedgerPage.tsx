@@ -4,7 +4,7 @@ import { Filter, CreditCard, Banknote, Search, CheckCircle2, AlertCircle, Clock 
 import { ManualPayModal } from '../../components/agent/ManualPayModal';
 
 export const PaymentsLedgerPage: React.FC = () => {
-  const { payments, members, group, myGroups, activeGroupId, setActiveGroupId } = useSusu();
+  const { payments, members, memberSlots, group, myGroups, activeGroupId, setActiveGroupId } = useSusu();
   const [selectedMember, setSelectedMember] = useState<string>('all');
   const [selectedMethod, setSelectedMethod] = useState<string>('all');
   const [searchDate, setSearchDate] = useState<string>('');
@@ -125,6 +125,7 @@ export const PaymentsLedgerPage: React.FC = () => {
               <tr>
                 <th>Payment Date</th>
                 <th>Member Name</th>
+                <th>Slot</th>
                 <th>Amount Paid</th>
                 <th>Payment Method</th>
                 <th>Paystack Reference</th>
@@ -134,7 +135,7 @@ export const PaymentsLedgerPage: React.FC = () => {
             <tbody>
               {filteredPayments.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--color-slate-500)' }}>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--color-slate-500)' }}>
                     No payment transactions found in the ledger. Click <strong>Record Cash Payment</strong> or make an online contribution.
                   </td>
                 </tr>
@@ -145,6 +146,7 @@ export const PaymentsLedgerPage: React.FC = () => {
                     <tr key={pay.id}>
                     <td><strong>{pay.paymentDate}</strong></td>
                     <td>{mem ? mem.name : 'Unknown Member'}</td>
+                    <td>{memberSlots.find((slot) => slot.id === pay.slotId)?.slotName || 'Legacy contribution'}</td>
                     <td><strong>{group.currency}{pay.amount}</strong></td>
                     <td>
                       {pay.paymentMethod === 'cash_override' ? (

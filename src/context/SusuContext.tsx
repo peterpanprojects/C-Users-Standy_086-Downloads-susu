@@ -8,6 +8,8 @@ import {
   FeedPost,
   GroupMember,
   LiveSupportConfig,
+  MemberSlot,
+  MemberSlotDraft,
   PaymentMethod,
   PayoutScheduleWeek,
   SuperAdminPaymentConfig,
@@ -17,7 +19,7 @@ import {
 } from '../types/susu';
 
 import { formatDateStr, getNearestMonday } from '../utils/dates';
-import { generatePayoutSchedule, reorderRotationQueue, shuffleFutureRotation } from '../utils/rotation';
+import { generateSlotPayoutSchedule, getSlotDailyAmount, reorderRotationQueue, shuffleFutureRotation } from '../utils/rotation';
 import { generatePaystackReference } from '../utils/paystack';
 import { DatabaseService, mapAgentAccount, supabase } from '../services/db';
 
@@ -52,6 +54,7 @@ export interface SusuContextType {
   activeGroupId: string;
   setActiveGroupId: (groupId: string) => void;
   members: GroupMember[];
+  memberSlots: MemberSlot[];
   schedule: PayoutScheduleWeek[];
   payments: DailyPayment[];
   posts: FeedPost[];
@@ -82,11 +85,12 @@ export interface SusuContextType {
   deleteAgent: (agentIdOrOptions?: string | { resetGroup?: boolean }, options?: { resetGroup?: boolean }) => void;
   updateMemberProfile: (memberId: string, partial: Partial<GroupMember>) => void;
   loginWithUniqueCode: (code: string) => boolean;
-  inviteMember: (name: string, email: string, phone: string) => Promise<{ token: string; inviteUrl: string; uniqueCode: string }>;
+  inviteMember: (name: string, email: string, phone: string, slots: MemberSlotDraft[], groupId?: string) => Promise<{ token: string; inviteUrl: string; uniqueCode: string }>;
   acceptInviteToken: (token: string, name: string, phone: string) => Promise<boolean>;
   removeMember: (memberId: string) => void;
   deleteGroup: (groupId?: string) => void;
-  markCashPayment: (memberId: string, dateStr: string) => void;
+  markCashPayment: (memberId: string, dateStr: string, slotIds: string[]) => Promise<void>;
+  markSlotPaidOut: (slotId: string) => Promise<void>;
   remindMember: (memberId: string) => Promise<void>;
   refreshMemberPayments: (memberId: string) => Promise<void>;
   processPayment: (memberId: string, dates: string[], method: PaymentMethod, paystackRef?: string, platformFee?: number) => Promise<void>;
@@ -557,6 +561,7 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const [members, setMembers] = useState<GroupMember[]>([]);
+  const [memberSlots, setMemberSlots] = useState<MemberSlot[]>([]);
   const [payments, setPayments] = useState<DailyPayment[]>([]);
   const [posts, setPosts] = useState<FeedPost[]>(INITIAL_POSTS);
 
@@ -691,9 +696,10 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [schedule, setSchedule] = useState<PayoutScheduleWeek[]>([]);
   useEffect(() => {
     if (!group) { setSchedule([]); return; }
-    const groupMembers = members.filter(m => m.groupId === group.id);
-    setSchedule(generatePayoutSchedule(group.id, group.cycleStartDate, groupMembers, group.fixedDailyAmount));
-  }, [group, members]);
+    const groupMembers = members.filter((member) => member.groupId === group.id);
+    const groupSlots = memberSlots.filter((slot) => slot.groupId === group.id);
+    setSchedule(generateSlotPayoutSchedule(group.id, group.cycleStartDate, groupSlots, groupMembers));
+  }, [group, members, memberSlots]);
 
   const [isDbLoaded, setIsDbLoaded] = useState(false);
 
@@ -702,6 +708,7 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     DatabaseService.loadState().then((dbState) => {
       setGroups(dbState.groups || (dbState.group ? [dbState.group] : []));
       setMembers(dbState.members || []);
+      setMemberSlots(dbState.memberSlots || []);
       setPayments(dbState.payments || []);
       setPosts(dbState.posts || []);
       
@@ -729,6 +736,10 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       if (dbState.liveSupportConfig) setLiveSupportConfig(dbState.liveSupportConfig);
       if (dbState.agentMessages) setAgentMessages(dbState.agentMessages);
+      setIsDbLoaded(true);
+    }).catch((error) => {
+      console.error('Failed to load Susu data:', error);
+      alert(error instanceof Error ? error.message : 'Failed to load Susu data from Supabase.');
       setIsDbLoaded(true);
     });
   }, []);
@@ -1053,21 +1064,53 @@ const createAgent = async (data: Partial<AgentAccount>, password: string): Promi
 
 
 
-const inviteMember = async (name: string, email: string, phone: string) => {
-  if (!group) throw new Error('Please select or create a Susu group first before inviting members.');
+const inviteMember = async (name: string, email: string, phone: string, slots: MemberSlotDraft[], targetGroupId?: string) => {
+  const targetGroup = targetGroupId
+    ? groups.find((candidate) => candidate.id === targetGroupId)
+    : group;
+  if (!targetGroup) throw new Error('Please select or create a Susu group first before inviting members.');
+  if (slots.length < 1 || slots.length > 5) throw new Error('A member must have between one and five slots.');
+
+  const groupSlots = memberSlots.filter((slot) => slot.groupId === targetGroup.id);
+  const slotNames = new Set<string>();
+  const payoutWeeks = new Set<number>();
+  for (const slot of slots) {
+    const normalizedName = slot.slotName.trim().toLocaleLowerCase();
+    if (!normalizedName) throw new Error('Every slot needs a name.');
+    if (slotNames.has(normalizedName)) throw new Error('Slot names must be unique for this member.');
+    if (groupSlots.some((existing) => existing.slotName.trim().toLocaleLowerCase() === normalizedName)) {
+      throw new Error(`The slot name "${slot.slotName.trim()}" is already used in this group.`);
+    }
+    if (!Number.isFinite(slot.amountPerWeek) || slot.amountPerWeek <= 0) {
+      throw new Error('Every slot amount must be greater than zero.');
+    }
+    if (!Number.isInteger(slot.payoutWeek) || slot.payoutWeek < 1) {
+      throw new Error('Every payout week must be a positive whole number.');
+    }
+    if (payoutWeeks.has(slot.payoutWeek)) {
+      throw new Error('A person cannot have two slots in the same payout week.');
+    }
+    payoutWeeks.add(slot.payoutWeek);
+    slotNames.add(normalizedName);
+  }
+  const personWeeklyAmount = Math.round(slots[0].amountPerWeek * 100);
+  if (slots.some((slot) => Math.round(slot.amountPerWeek * 100) !== personWeeklyAmount)) {
+    throw new Error('All slots for the same person must use the same weekly amount.');
+  }
+
   const { supabase } = await import('../services/db');
   if (!supabase) throw new Error('DB not ready');
 
   const uniqueCode = `SUSU-${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
   const token = `invite-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 6)}`;
   const newMemberId = `mem-${Date.now()}`;
-  const groupMembers = members.filter(m => m.groupId === group.id);
+  const groupMembers = members.filter(m => m.groupId === targetGroup.id);
   const position = groupMembers.length + 1;
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
   const newMember: GroupMember = {
     id: newMemberId,
-    groupId: group.id,
+    groupId: targetGroup.id,
     userId: `usr-${newMemberId}`,
     name, email, phone,
     inviteStatus: 'pending',
@@ -1078,12 +1121,10 @@ const inviteMember = async (name: string, email: string, phone: string) => {
     reliabilityScore: 100,
     slotLocked: false
   };
-  setMembers(prev => [...prev, newMember]);
-
   // 1. Save member - CHECK ERROR THIS TIME
   const { error: memberError } = await supabase.from('group_members').upsert({
     id: newMemberId,
-    group_id: group.id,
+    group_id: targetGroup.id,
     user_id: `usr-${newMemberId}`,
     name, email, phone,
     invite_status: 'pending',
@@ -1100,11 +1141,22 @@ const inviteMember = async (name: string, email: string, phone: string) => {
     throw memberError;
   }
 
+  let savedSlots: MemberSlot[];
+  try {
+    savedSlots = await DatabaseService.addMemberSlots(newMemberId, targetGroup.id, slots);
+  } catch (error) {
+    try {
+      await DatabaseService.deleteMember(newMemberId);
+    } catch (cleanupError) {
+      console.error('Failed to clean up member after slot creation failed:', cleanupError);
+    }
+    throw error;
+  }
   // 2. Save invite - CHECK ERROR
   const { error: inviteError } = await supabase.from('group_invites').insert({
     id: token,
     token: token,
-    group_id: group.id,
+    group_id: targetGroup.id,
     member_id: newMemberId,
     member_name: name,
     member_phone: phone,
@@ -1118,9 +1170,17 @@ const inviteMember = async (name: string, email: string, phone: string) => {
 
   if (inviteError) {
     console.error('INVITE SAVE FAILED:', inviteError);
-    // Don't throw here - member already saved, just warn
-    alert(`Member saved, but invite link failed: ${inviteError.message}`);
+    try {
+      await DatabaseService.deleteMember(newMemberId);
+    } catch (cleanupError) {
+      console.error('Failed to clean up member after invite creation failed:', cleanupError);
+      throw new Error(`Failed to save the invite (${inviteError.message}) and could not remove the pending member. Contact support before retrying.`);
+    }
+    throw new Error(`Failed to save the invite: ${inviteError.message}`);
   }
+
+  setMembers((prev) => [...prev, newMember]);
+  setMemberSlots((prev) => [...prev, ...savedSlots]);
 
   return { token, inviteUrl: `${window.location.origin}/invite/${token}`, uniqueCode };
 };
@@ -1207,27 +1267,29 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
 
 
 
-  const removeMember = (memberId: string) => setMembers(prev => {
-    const target = prev.find(m => m.id === memberId);
-    if (!target) return prev;
+  const removeMember = (memberId: string) => {
+    const target = members.find(m => m.id === memberId);
+    if (!target) return;
+    setMemberSlots((slots) => slots.filter((slot) => slot.memberId !== memberId));
     const targetGroupId = target.groupId;
-    const remaining = prev.filter(m => m.id!== memberId);
+    const remaining = members.filter(m => m.id!== memberId);
     let groupPos = 1;
-    return remaining.map(m => {
+    setMembers(remaining.map(m => {
       if (m.groupId === targetGroupId) {
         const updated = {...m, positionInRotation: groupPos };
         groupPos++;
         return updated;
       }
       return m;
-    });
-  });
+    }));
+  };
 
   const deleteGroup = (groupId?: string) => {
     const targetId = groupId || activeGroupId || group?.id;
     if (!targetId) return;
     setGroups(prev => prev.filter(g => g.id!== targetId));
     setMembers(prev => prev.filter(m => m.groupId!== targetId));
+    setMemberSlots(prev => prev.filter(slot => slot.groupId !== targetId));
     setPayments(prev => prev.filter(p => p.groupId!== targetId));
     DatabaseService.deleteGroup(targetId).catch(err => console.warn('DB delete group err:', err));
     if (activeGroupId === targetId) {
@@ -1236,14 +1298,53 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
     }
   };
 
-  const markCashPayment = (memberId: string, dateStr: string) => {
-    setPayments(prev => {
-      const existingIdx = prev.findIndex(p => p.memberId === memberId && p.paymentDate === dateStr);
-      const updated = [...prev];
-      if (existingIdx >= 0) updated[existingIdx] = {...updated[existingIdx], status: 'paid', paymentMethod: 'cash_override', paidAt: new Date().toISOString() };
-      else updated.push({ id: `pay-${memberId}-${dateStr}`, groupId: group?.id || '', memberId, paymentDate: dateStr, amount: group?.fixedDailyAmount || 0, status: 'paid', paymentMethod: 'cash_override', paidAt: new Date().toISOString() });
-      return updated;
+  const markCashPayment = async (memberId: string, dateStr: string, slotIds: string[]) => {
+    if (!group || !slotIds.length) throw new Error('Select at least one slot for this payment.');
+    const memberSlotsForPayment = memberSlots.filter(
+      (slot) => slot.memberId === memberId && slot.groupId === group.id && slotIds.includes(slot.id) && slot.status !== 'defaulted'
+    );
+    if (memberSlotsForPayment.length !== slotIds.length) {
+      throw new Error('One or more selected slots are no longer available. Refresh and try again.');
+    }
+
+    const paidAt = new Date().toISOString();
+    const newPayments = memberSlotsForPayment.map((slot) => {
+      const existing = payments.find((payment) => payment.slotId === slot.id && payment.paymentDate === dateStr);
+      if (existing?.status === 'paid') {
+        throw new Error(`${slot.slotName} is already paid for ${dateStr}.`);
+      }
+      return {
+        ...existing,
+        id: existing?.id || `pay-${slot.id}-${dateStr}`,
+        groupId: group.id,
+        memberId,
+        slotId: slot.id,
+        paymentDate: dateStr,
+        amount: getSlotDailyAmount(slot, dateStr),
+        status: 'paid' as const,
+        paymentMethod: 'cash_override' as const,
+        paidAt
+      };
     });
+
+    await DatabaseService.savePayments(newPayments);
+    setPayments((prev) => {
+      const updatedById = new Map(newPayments.map((payment) => [payment.id, payment]));
+      const next = prev.map((payment) => updatedById.get(payment.id) || payment);
+      const existingIds = new Set(prev.map((payment) => payment.id));
+      newPayments.forEach((payment) => {
+        if (!existingIds.has(payment.id)) next.push(payment);
+      });
+      return next;
+    });
+  };
+
+  const markSlotPaidOut = async (slotId: string) => {
+    const slot = memberSlots.find((item) => item.id === slotId);
+    if (!slot) throw new Error('The payout slot could not be found.');
+    if (slot.status === 'paid_out') return;
+    await DatabaseService.updateMemberSlotStatus(slotId, 'paid_out');
+    setMemberSlots((prev) => prev.map((item) => item.id === slotId ? { ...item, status: 'paid_out' } : item));
   };
 
    const remindMember = async (memberId: string) => {
@@ -1315,22 +1416,32 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
     const ref = paystackRef || generatePaystackReference();
     const paidTimestamp = new Date().toISOString();
     const platformFee = method === 'paystack' ? feePaid : 0;
-    const updatedPayments = dates.map((date, index) => {
-      const existing = payments.find(payment => payment.memberId === memberId && payment.paymentDate === date);
-      return {
-        ...existing,
-        id: existing?.id || `pay-${memberId}-${date}`,
-        groupId: group.id,
-        memberId,
-        paymentDate: date,
-        amount: existing?.amount || group.fixedDailyAmount,
-        platformFee: method === 'paystack' && index === 0 ? platformFee : 0,
-        status: 'paid' as const,
-        paymentMethod: method,
-        paystackReference: method === 'paystack' && index === 0 ? ref : undefined,
-        paidAt: paidTimestamp
-      };
-    });
+    const memberSlotsForPayment = memberSlots.filter(
+      (slot) => slot.memberId === memberId && slot.groupId === group.id && slot.status !== 'defaulted'
+    );
+    if (!memberSlotsForPayment.length) throw new Error('No contribution slots are configured for this member.');
+    const updatedPayments = memberSlotsForPayment.flatMap((slot) => dates
+      .filter((date) => !payments.some((payment) => payment.slotId === slot.id && payment.paymentDate === date && payment.status === 'paid'))
+      .map((date) => {
+        const existing = payments.find((payment) => payment.slotId === slot.id && payment.paymentDate === date);
+        return {
+          ...existing,
+          id: existing?.id || `pay-${slot.id}-${date}`,
+          groupId: group.id,
+          memberId,
+          slotId: slot.id,
+          paymentDate: date,
+          amount: getSlotDailyAmount(slot, date),
+          platformFee: 0,
+          status: 'paid' as const,
+          paymentMethod: method,
+          paidAt: paidTimestamp
+        };
+      }));
+    if (updatedPayments.length > 0) {
+      updatedPayments[0].platformFee = platformFee;
+      if (method === 'paystack') updatedPayments[0].paystackReference = ref;
+    }
 
     await DatabaseService.savePayments(updatedPayments);
     setPayments(prev => {
@@ -1411,6 +1522,7 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
     setGroups([]);
     setActiveGroupId('');
     setMembers([]);
+    setMemberSlots([]);
     setPayments([]);
     setPosts([]);
     setNotifications([]);
@@ -1434,12 +1546,12 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
   return (
     <SusuContext.Provider value={{
       isAgentAuthReady,
-      currentUserRole, activeMemberId, activeUser: getActiveUser(), group, groups, myGroups, myMembers, myPayments, activeGroupId, setActiveGroupId, members, schedule, payments, posts,
+      currentUserRole, activeMemberId, activeUser: getActiveUser(), group, groups, myGroups, myMembers, myPayments, activeGroupId, setActiveGroupId, members, memberSlots, schedule, payments, posts,
       agentAccount, agents, activeAgentId, setActiveAgentId, createAgent, signOut, refreshAgentAccount, refreshAgents, agentPaymentConfig, platformPaymentConfig, platformSettings,
       setRole, createGroup, updateGroupSettings, updateAgentPaymentConfig, updateAgentPaymentConfigForAgent, updatePlatformPaymentConfig, updatePlatformSettings,
       registerAgentKyc, activateAgentAccount, approveAgentKyc, rejectAgentKyc, updateAgentAccount, updateAgentKyc, deleteAgent,
       updateMemberProfile, loginWithUniqueCode, inviteMember, acceptInviteToken, removeMember, deleteGroup,
-      markCashPayment, processPayment, refreshMemberPayments, reorderCalendar, remindMember, shuffleCalendar, addFeedPost, resetDemoData, resetSystemData,
+      markCashPayment, markSlotPaidOut, processPayment, refreshMemberPayments, reorderCalendar, remindMember, shuffleCalendar, addFeedPost, resetDemoData, resetSystemData,
       getMemberReliability, selectRotationSlot, liveSupportConfig, updateLiveSupportConfig, agentMessages, sendAgentMessage,
       notifications, markNotificationAsRead, markAllNotificationsAsRead, addNotification, clearAllNotifications
     }}>

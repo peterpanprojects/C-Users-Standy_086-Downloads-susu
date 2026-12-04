@@ -2,7 +2,7 @@ export type UserRole = 'visitor' | 'agent' | 'member' | 'super_admin';
 
 export type InviteStatus = 'pending' | 'accepted' | 'active' | 'removed';
 
-export type PayoutWeekStatus = 'paid_out' | 'current' | 'upcoming';
+export type PayoutWeekStatus = 'paid_out' | 'current' | 'upcoming' | 'overdue';
 
 export type DailyPaymentStatus = 'paid' | 'missed' | 'pending';
 
@@ -182,11 +182,33 @@ export interface GroupMember {
   slotLocked?: boolean; // Whether slot selection is locked for member
 }
 
+export type MemberSlotStatus = 'active' | 'paid_out' | 'defaulted';
+
+export interface MemberSlot {
+  id: string;
+  memberId: string;
+  groupId: string;
+  slotName: string;
+  amountPerWeek: number;
+  payoutWeek: number;
+  status: MemberSlotStatus;
+  createdAt: string;
+}
+
+export interface MemberSlotDraft {
+  slotName: string;
+  amountPerWeek: number;
+  payoutWeek: number;
+}
+
 export interface PayoutScheduleWeek {
   id: string;
   groupId: string;
   memberId: string; // group_members id
   memberName: string;
+  slotId?: string;
+  slotName?: string;
+  amountPerWeek?: number;
   weekNumber: number; // 1 to N
   weekStartDate: string; // Monday (YYYY-MM-DD)
   weekEndDate: string; // Sunday (YYYY-MM-DD)
@@ -227,6 +249,7 @@ export interface DailyPayment {
   id: string;
   groupId: string;
   memberId: string; // group_members id
+  slotId?: string;
   paymentDate: string; // YYYY-MM-DD
   amount: number;
   platformFee?: number;

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { X, Lock, ArrowRight, ShieldCheck, Smartphone, CreditCard } from 'lucide-react';
 import { calculatePlatformFee } from '../../utils/paymentFees';
+import { getSlotDailyAmount } from '../../utils/rotation';
 import { DatabaseService } from '../../services/db';
 
 interface PaystackModalProps {
@@ -9,7 +10,7 @@ interface PaystackModalProps {
 }
 
 export const PaystackModal: React.FC<PaystackModalProps> = ({ isOpen, onClose, selectedDates, memberId }) => {
-  const { group, members, platformPaymentConfig, agentPaymentConfig } = useSusu();
+  const { group, members, memberSlots, payments, platformPaymentConfig, agentPaymentConfig } = useSusu();
   const [processing, setProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -17,7 +18,11 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({ isOpen, onClose, s
 
   const currentMember = members.find((m) => m.id === memberId) || members[0];
   const daysCount = selectedDates.length || 1;
-  const totalAmount = group? group.fixedDailyAmount * daysCount : 0;
+  const memberSlotList = memberSlots.filter((slot) => slot.memberId === memberId && slot.groupId === group?.id && slot.status !== 'defaulted');
+  const dueContributions = memberSlotList.flatMap((slot) => selectedDates
+    .filter((date) => !payments.some((payment) => payment.slotId === slot.id && payment.paymentDate === date && payment.status === 'paid'))
+    .map((date) => getSlotDailyAmount(slot, date)));
+  const totalAmount = dueContributions.reduce((total, amount) => total + amount, 0);
   const feePercent = platformPaymentConfig.globalPlatformFeePercent ?? 2;
   const platformFee = calculatePlatformFee(totalAmount, feePercent);
   const totalCharge = totalAmount + platformFee;
@@ -32,7 +37,8 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({ isOpen, onClose, s
       const checkoutUrl = await DatabaseService.initializePaystackRedirect(
         currentMember.id,
         group.id,
-        selectedDates
+        selectedDates,
+        memberSlotList.map((slot) => slot.id)
       );
       window.sessionStorage.setItem('memberPaymentReturnId', currentMember.id);
       window.location.assign(checkoutUrl);
@@ -66,7 +72,7 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({ isOpen, onClose, s
             )}
             {isFrozen && <div style={{ background: '#fee2e2', color: '#991b1b', padding: '0.75rem', borderRadius: '8px', fontSize: '0.8rem', marginBottom: '1rem', fontWeight: 600 }}>Platform Notice: Master emergency payout freeze is active.</div>}
             <div style={{ background: 'var(--color-slate-50)', border: '1px solid var(--color-slate-200)', borderRadius: 'var(--radius-md)', padding: '1rem', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div><span style={{ fontSize: '0.8rem', color: 'var(--color-slate-600)', display: 'block' }}>Contribution for {daysCount} {daysCount === 1? 'day' : 'days'}</span><span style={{ fontSize: '0.75rem', color: 'var(--color-emerald-700)', fontWeight: 600 }}>{selectedDates.join(', ')}</span></div>
+              <div><span style={{ fontSize: '0.8rem', color: 'var(--color-slate-600)', display: 'block' }}>Unpaid slot contributions for {daysCount} {daysCount === 1? 'day' : 'days'}</span><span style={{ fontSize: '0.75rem', color: 'var(--color-emerald-700)', fontWeight: 600 }}>{selectedDates.join(', ')}</span></div>
               <div style={{ textAlign: 'right' }}><span style={{ fontSize: '0.75rem', color: 'var(--color-slate-600)', display: 'block' }}>Contribution</span><span style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--color-emerald-950)' }}>{group?.currency}{totalAmount.toFixed(2)}</span></div>
             </div>
             <div style={{ border: '1px solid var(--color-slate-200)', borderRadius: 'var(--radius-md)', padding: '0.85rem 1rem', marginBottom: '1.25rem', fontSize: '0.85rem' }}>
@@ -78,7 +84,8 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({ isOpen, onClose, s
               <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', fontSize: '0.75rem', color: '#15803d' }}><span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}><CreditCard size={14} /> Cards</span><span>•</span><span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}><Smartphone size={14} /> Mobile Money</span></div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.75rem', color: 'var(--color-slate-500)', marginBottom: '1.5rem' }}><Lock size={14} color="var(--color-emerald-600)" /> 256-Bit SSL Encrypted by Paystack</div>
-            <button className="btn-gold" onClick={handleExecutePayment} disabled={processing || isFrozen || isOnlineDisabled} style={{ width: '100%', justifyContent: 'center', padding: '0.85rem', fontSize: '1rem', opacity: (isFrozen || isOnlineDisabled)? 0.5 : 1 }}>
+            {!memberSlotList.length && <div role="alert" style={{ background: '#fee2e2', color: '#991b1b', padding: '0.75rem', borderRadius: '8px', marginBottom: '1rem' }}>No active contribution slots were found for this member.</div>}
+            <button className="btn-gold" onClick={handleExecutePayment} disabled={processing || isFrozen || isOnlineDisabled || totalAmount <= 0} style={{ width: '100%', justifyContent: 'center', padding: '0.85rem', fontSize: '1rem', opacity: (isFrozen || isOnlineDisabled || totalAmount <= 0)? 0.5 : 1 }}>
               {processing ? 'Preparing secure Paystack checkout...' : <>Continue to Paystack <ArrowRight size={18} /></>}
             </button>
             <p style={{ marginTop: '0.75rem', fontSize: '0.75rem', color: 'var(--color-slate-500)', textAlign: 'center' }}>

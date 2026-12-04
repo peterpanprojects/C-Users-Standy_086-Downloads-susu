@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useSusu } from '../../context/SusuContext';
-import { ShieldCheck, CheckCircle2, ArrowRight, Lock, Eye, EyeOff } from 'lucide-react';
+import { ShieldCheck, CheckCircle2, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { supabase } from '../../services/db';
 
 interface InviteAcceptPageProps {
@@ -9,7 +9,7 @@ interface InviteAcceptPageProps {
 }
 
 export const InviteAcceptPage: React.FC<InviteAcceptPageProps> = ({ token, onNavigate }) => {
-  const { acceptInviteToken, setRole, group, members, schedule, selectRotationSlot } = useSusu();
+  const { acceptInviteToken, setRole, group, members, memberSlots } = useSusu();
 
   const [loading, setLoading] = useState(true);
   const [inviteValid, setInviteValid] = useState(false);
@@ -18,7 +18,6 @@ export const InviteAcceptPage: React.FC<InviteAcceptPageProps> = ({ token, onNav
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [selectedSlot, setSelectedSlot] = useState<number>(1);
   const [accepted, setAccepted] = useState(false);
 
 
@@ -49,7 +48,6 @@ useEffect(() => {
       setInviteValid(true);
       setName(data.member_name || '');
       setPhone(data.member_phone || '');
-      setSelectedSlot(data.position || 1);
     } catch {
       setInviteValid(false);
     } finally {
@@ -66,6 +64,7 @@ useEffect(() => {
 
 
   const matchingMember = members.find((m) => m.inviteToken === token) || { id: inviteData?.member_id } as any;
+  const invitedSlots = memberSlots.filter((slot) => slot.memberId === matchingMember.id);
 
   if (loading) {
     return (
@@ -113,10 +112,6 @@ useEffect(() => {
     return;
   }
 
-  if (selectedSlot && matchingMember?.id) {
-    selectRotationSlot(matchingMember.id, selectedSlot, 'super_admin');
-  }
-  
   const ok = await acceptInviteToken(token, name, phone);
   
   if (!ok) {
@@ -148,8 +143,10 @@ useEffect(() => {
             </div>
 
             <div style={{ background: 'var(--color-emerald-50)', border: '1px solid var(--color-emerald-200)', borderRadius: 'var(--radius-md)', padding: '1rem', marginBottom: '1.5rem', fontSize: '0.85rem', color: 'var(--color-emerald-950)' }}>
-              <div>Fixed Daily Contribution: <strong>{group?.currency}{group?.fixedDailyAmount} / day</strong> (Mon–Sun)</div>
-              <div>Schedule: <strong>1 Payout Week</strong> during cycle rotation.</div>
+              <div style={{ marginBottom: '0.5rem' }}>Your agent assigned these payout slots:</div>
+              {invitedSlots.map((slot) => (
+                <div key={slot.id}><strong>{slot.slotName}</strong> · {group?.currency}{slot.amountPerWeek.toFixed(2)}/week · Payout week {slot.payoutWeek}</div>
+              ))}
             </div>
 
             <form onSubmit={handleAccept}>
@@ -172,22 +169,6 @@ useEffect(() => {
                   </button>
                 </div>
               </div>
-
-              {schedule.length > 0 && (
-                <div className="form-group">
-                  <label className="form-label">Select Preferred Rotation Slot</label>
-                  <select className="form-select" value={selectedSlot} onChange={(e) => setSelectedSlot(Number(e.target.value))}>
-                    {schedule.map((s) => (
-                      <option key={s.id} value={s.weekNumber} disabled={!s.isAvailable && s.memberId !== matchingMember.id}>
-                        Week #{s.weekNumber} ({s.weekStartDate} to {s.weekEndDate}) - {s.isAvailable ? '✓ Available' : s.memberId === matchingMember.id ? '✓ Default Slot' : `Taken (${s.memberName})`}
-                      </option>
-                    ))}
-                  </select>
-                  <span style={{ fontSize: '0.75rem', color: '#92400e', marginTop: '0.35rem', display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 600 }}>
-                    <Lock size={12} /> Important: Once you select your slot and join, it is locked and cannot be changed.
-                  </span>
-                </div>
-              )}
 
               <button type="submit" className="btn-gold" style={{ width: '100%', justifyContent: 'center', padding: '0.85rem', fontSize: '1rem', marginTop: '1rem' }}>
                 Accept Invite & Join <ArrowRight size={18} />

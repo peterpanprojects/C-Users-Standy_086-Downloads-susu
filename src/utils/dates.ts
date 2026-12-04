@@ -28,6 +28,25 @@ export function addDays(dateStr: string, days: number): string {
   return formatDateStr(d);
 }
 
+export function getCycleWeekStart(cycleStartDate: string, dateStr = formatDateStr(new Date())): string {
+  const [startYear, startMonth, startDay] = cycleStartDate.split('-').map(Number);
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const startUtc = Date.UTC(startYear, startMonth - 1, startDay);
+  const dateUtc = Date.UTC(year, month - 1, day);
+  if (dateUtc <= startUtc) return cycleStartDate;
+  const elapsedDays = Math.floor((dateUtc - startUtc) / 86400000);
+  return addDays(cycleStartDate, Math.floor(elapsedDays / 7) * 7);
+}
+
+export function getCycleWeekNumber(cycleStartDate: string, dateStr = formatDateStr(new Date())): number {
+  const [startYear, startMonth, startDay] = cycleStartDate.split('-').map(Number);
+  const [year, month, day] = dateStr.split('-').map(Number);
+  const startUtc = Date.UTC(startYear, startMonth - 1, startDay);
+  const dateUtc = Date.UTC(year, month - 1, day);
+  if (dateUtc <= startUtc) return 1;
+  return Math.floor((dateUtc - startUtc) / (7 * 86400000)) + 1;
+}
+
 export function getWeekDays(mondayStr: string): string[] {
   const days: string[] = [];
   for (let i = 0; i < 7; i++) {

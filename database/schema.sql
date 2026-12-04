@@ -131,6 +131,25 @@ CREATE INDEX IF NOT EXISTS idx_group_members_group_id ON group_members(group_id)
 CREATE INDEX IF NOT EXISTS idx_group_members_unique_code ON group_members(upper(unique_code));
 CREATE INDEX IF NOT EXISTS idx_group_members_invite_token ON group_members(invite_token);
 CREATE INDEX IF NOT EXISTS idx_group_members_user_id ON group_members(user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_group_members_id_group ON group_members(id, group_id);
+
+-- One member account can hold multiple independently scheduled Susu slots.
+CREATE TABLE IF NOT EXISTS member_slots (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    member_id TEXT NOT NULL,
+    group_id TEXT NOT NULL,
+    slot_name TEXT NOT NULL CHECK (length(trim(slot_name)) > 0),
+    amount_per_week NUMERIC(12, 2) NOT NULL CHECK (amount_per_week > 0),
+    payout_week INT NOT NULL CHECK (payout_week > 0),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paid_out', 'defaulted')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_member_slots_group_name
+    ON member_slots(group_id, lower(trim(slot_name)));
+CREATE UNIQUE INDEX IF NOT EXISTS uq_member_slots_person_week
+    ON member_slots(member_id, payout_week);
+CREATE INDEX IF NOT EXISTS idx_member_slots_group_id ON member_slots(group_id);
+CREATE INDEX IF NOT EXISTS idx_member_slots_member_id ON member_slots(member_id);
 
 -- ------------------------------------------------------------------------------
 -- 5. DAILY PAYMENTS TABLE
@@ -140,23 +159,20 @@ CREATE TABLE IF NOT EXISTS daily_payments (
     id TEXT PRIMARY KEY,
     group_id TEXT NOT NULL REFERENCES susu_groups(id) ON DELETE CASCADE,
     member_id TEXT NOT NULL REFERENCES group_members(id) ON DELETE CASCADE,
+    slot_id UUID REFERENCES member_slots(id) ON DELETE CASCADE,
     payment_date DATE NOT NULL,
     amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('paid', 'missed', 'pending')),
     payment_method TEXT NOT NULL CHECK (payment_method IN ('paystack', 'cash_override', 'admin_grant')),
     paystack_reference TEXT UNIQUE,
     paid_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    -- Enforce uniqueness: a member has at most one payment record per date per group
-    CONSTRAINT uq_member_payment_date UNIQUE (group_id, member_id, payment_date)
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS uq_member_payment_date
-    ON daily_payments (group_id, member_id, payment_date);
 
 ALTER TABLE daily_payments ADD COLUMN IF NOT EXISTS platform_fee NUMERIC(12, 2) NOT NULL DEFAULT 0;
 ALTER TABLE daily_payments ADD COLUMN IF NOT EXISTS group_id TEXT;
 ALTER TABLE daily_payments ADD COLUMN IF NOT EXISTS member_id TEXT;
+ALTER TABLE daily_payments ADD COLUMN IF NOT EXISTS slot_id UUID;
 CREATE INDEX IF NOT EXISTS idx_daily_payments_group_id ON daily_payments(group_id);
 CREATE INDEX IF NOT EXISTS idx_daily_payments_member_id ON daily_payments(member_id);
 CREATE INDEX IF NOT EXISTS idx_daily_payments_date ON daily_payments(payment_date);
@@ -170,6 +186,7 @@ CREATE TABLE IF NOT EXISTS payout_schedules (
     id TEXT PRIMARY KEY,
     group_id TEXT NOT NULL REFERENCES susu_groups(id) ON DELETE CASCADE,
     member_id TEXT NOT NULL REFERENCES group_members(id) ON DELETE CASCADE,
+    slot_id UUID,
     member_name TEXT NOT NULL,
     week_number INT NOT NULL CHECK (week_number > 0),
     week_start_date DATE NOT NULL,
@@ -179,12 +196,12 @@ CREATE TABLE IF NOT EXISTS payout_schedules (
     paid_out_at TIMESTAMPTZ,
     is_available BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT uq_group_week_number UNIQUE (group_id, week_number)
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 ALTER TABLE payout_schedules ADD COLUMN IF NOT EXISTS group_id TEXT;
 ALTER TABLE payout_schedules ADD COLUMN IF NOT EXISTS member_id TEXT;
+ALTER TABLE payout_schedules ADD COLUMN IF NOT EXISTS slot_id UUID;
 CREATE INDEX IF NOT EXISTS idx_payout_schedules_group_id ON payout_schedules(group_id);
 CREATE INDEX IF NOT EXISTS idx_payout_schedules_member_id ON payout_schedules(member_id);
 CREATE INDEX IF NOT EXISTS idx_payout_schedules_status ON payout_schedules(status);
@@ -318,9 +335,13 @@ ALTER TABLE live_support_configs ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ
 -- This app generates text IDs (for example: group-123, agt-123, mem-123).
 ALTER TABLE payout_schedules DROP CONSTRAINT IF EXISTS payout_schedules_group_id_fkey;
 ALTER TABLE payout_schedules DROP CONSTRAINT IF EXISTS payout_schedules_member_id_fkey;
+ALTER TABLE payout_schedules DROP CONSTRAINT IF EXISTS payout_schedules_slot_id_fkey;
 ALTER TABLE daily_payments DROP CONSTRAINT IF EXISTS daily_payments_group_id_fkey;
 ALTER TABLE daily_payments DROP CONSTRAINT IF EXISTS daily_payments_member_id_fkey;
+ALTER TABLE daily_payments DROP CONSTRAINT IF EXISTS daily_payments_slot_id_fkey;
 ALTER TABLE group_members DROP CONSTRAINT IF EXISTS group_members_group_id_fkey;
+ALTER TABLE member_slots DROP CONSTRAINT IF EXISTS member_slots_group_id_fkey;
+ALTER TABLE member_slots DROP CONSTRAINT IF EXISTS member_slots_member_group_fkey;
 ALTER TABLE feed_posts DROP CONSTRAINT IF EXISTS feed_posts_group_id_fkey;
 ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_member_id_fkey;
 ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_group_id_fkey;
@@ -332,6 +353,8 @@ ALTER TABLE susu_groups ALTER COLUMN agent_id TYPE TEXT USING agent_id::text;
 ALTER TABLE group_members ALTER COLUMN id TYPE TEXT USING id::text;
 ALTER TABLE group_members ALTER COLUMN group_id TYPE TEXT USING group_id::text;
 ALTER TABLE group_members ALTER COLUMN user_id TYPE TEXT USING user_id::text;
+ALTER TABLE member_slots ALTER COLUMN member_id TYPE TEXT USING member_id::text;
+ALTER TABLE member_slots ALTER COLUMN group_id TYPE TEXT USING group_id::text;
 ALTER TABLE daily_payments ALTER COLUMN id TYPE TEXT USING id::text;
 ALTER TABLE daily_payments ALTER COLUMN group_id TYPE TEXT USING group_id::text;
 ALTER TABLE daily_payments ALTER COLUMN member_id TYPE TEXT USING member_id::text;
@@ -346,12 +369,78 @@ ALTER TABLE notifications ALTER COLUMN group_id TYPE TEXT USING group_id::text;
 
 ALTER TABLE payout_schedules ADD CONSTRAINT payout_schedules_group_id_fkey FOREIGN KEY (group_id) REFERENCES susu_groups(id) ON DELETE CASCADE;
 ALTER TABLE payout_schedules ADD CONSTRAINT payout_schedules_member_id_fkey FOREIGN KEY (member_id) REFERENCES group_members(id) ON DELETE CASCADE;
+ALTER TABLE payout_schedules ADD CONSTRAINT payout_schedules_slot_id_fkey FOREIGN KEY (slot_id) REFERENCES member_slots(id) ON DELETE CASCADE;
 ALTER TABLE daily_payments ADD CONSTRAINT daily_payments_group_id_fkey FOREIGN KEY (group_id) REFERENCES susu_groups(id) ON DELETE CASCADE;
 ALTER TABLE daily_payments ADD CONSTRAINT daily_payments_member_id_fkey FOREIGN KEY (member_id) REFERENCES group_members(id) ON DELETE CASCADE;
+ALTER TABLE daily_payments ADD CONSTRAINT daily_payments_slot_id_fkey FOREIGN KEY (slot_id) REFERENCES member_slots(id) ON DELETE CASCADE;
 ALTER TABLE group_members ADD CONSTRAINT group_members_group_id_fkey FOREIGN KEY (group_id) REFERENCES susu_groups(id) ON DELETE CASCADE;
+ALTER TABLE member_slots ADD CONSTRAINT member_slots_group_id_fkey FOREIGN KEY (group_id) REFERENCES susu_groups(id) ON DELETE CASCADE;
+ALTER TABLE member_slots ADD CONSTRAINT member_slots_member_group_fkey FOREIGN KEY (member_id, group_id) REFERENCES group_members(id, group_id) ON DELETE CASCADE;
 ALTER TABLE feed_posts ADD CONSTRAINT feed_posts_group_id_fkey FOREIGN KEY (group_id) REFERENCES susu_groups(id) ON DELETE CASCADE;
 ALTER TABLE notifications ADD CONSTRAINT notifications_member_id_fkey FOREIGN KEY (member_id) REFERENCES group_members(id) ON DELETE CASCADE;
 ALTER TABLE notifications ADD CONSTRAINT notifications_group_id_fkey FOREIGN KEY (group_id) REFERENCES susu_groups(id) ON DELETE CASCADE;
+
+WITH named_members AS (
+  SELECT
+    m.*,
+    row_number() OVER (
+      PARTITION BY m.group_id, lower(trim(m.name))
+      ORDER BY m.position_in_rotation, m.id
+    ) AS name_rank,
+    count(*) OVER (
+      PARTITION BY m.group_id, lower(trim(m.name))
+    ) AS name_count
+  FROM group_members m
+  WHERE NOT EXISTS (SELECT 1 FROM member_slots s WHERE s.member_id = m.id)
+)
+INSERT INTO member_slots (member_id, group_id, slot_name, amount_per_week, payout_week, status)
+SELECT
+  m.id,
+  m.group_id,
+  CASE
+    WHEN m.name_count > 1 THEN coalesce(nullif(trim(m.name), ''), 'Member') || ' (' || m.name_rank || ')'
+    ELSE coalesce(nullif(trim(m.name), ''), 'Member ' || m.position_in_rotation)
+  END,
+  g.fixed_daily_amount * 7,
+  greatest(m.position_in_rotation, 1),
+  CASE WHEN EXISTS (
+    SELECT 1
+    FROM payout_schedules p
+    WHERE p.member_id = m.id
+      AND p.group_id = m.group_id
+      AND p.week_number = greatest(m.position_in_rotation, 1)
+      AND p.status = 'paid_out'
+  ) THEN 'paid_out' ELSE 'active' END
+FROM named_members m
+JOIN susu_groups g ON g.id = m.group_id
+ON CONFLICT DO NOTHING;
+
+UPDATE daily_payments p
+SET slot_id = s.id
+FROM (
+  SELECT DISTINCT ON (member_id) member_id, id
+  FROM member_slots
+  ORDER BY member_id, created_at, id
+) s
+WHERE p.member_id = s.member_id AND p.slot_id IS NULL;
+
+ALTER TABLE daily_payments DROP CONSTRAINT IF EXISTS uq_member_payment_date;
+DROP INDEX IF EXISTS uq_member_payment_date;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_member_slot_payment_date
+    ON daily_payments(group_id, slot_id, payment_date) WHERE slot_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_member_payment_date_without_slot
+    ON daily_payments(group_id, member_id, payment_date) WHERE slot_id IS NULL;
+
+UPDATE payout_schedules p
+SET slot_id = s.id
+FROM member_slots s
+WHERE p.slot_id IS NULL
+  AND p.member_id = s.member_id
+  AND p.group_id = s.group_id
+  AND p.week_number = s.payout_week;
+ALTER TABLE payout_schedules DROP CONSTRAINT IF EXISTS uq_group_week_number;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_payout_schedule_group_slot
+    ON payout_schedules(group_id, slot_id) WHERE slot_id IS NOT NULL;
 
 -- ------------------------------------------------------------------------------
 -- AUTOMATIC UPDATED_AT TRIGGER FUNCTION
@@ -393,6 +482,7 @@ ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE agent_accounts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE susu_groups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE group_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE member_slots ENABLE ROW LEVEL SECURITY;
 ALTER TABLE daily_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payout_schedules ENABLE ROW LEVEL SECURITY;
 ALTER TABLE feed_posts ENABLE ROW LEVEL SECURITY;
@@ -405,7 +495,7 @@ ALTER TABLE agent_messages ENABLE ROW LEVEL SECURITY;
 -- Permissive policies for application access (drop first so rerunning this file is safe)
 DO $$ DECLARE policy_name text; table_name text;
 BEGIN
-  FOREACH table_name IN ARRAY ARRAY['users','agent_accounts','susu_groups','group_members','daily_payments','payout_schedules','feed_posts','notifications','payment_configs','live_support_configs','agent_messages']
+  FOREACH table_name IN ARRAY ARRAY['users','agent_accounts','susu_groups','group_members','member_slots','daily_payments','payout_schedules','feed_posts','notifications','payment_configs','live_support_configs','agent_messages']
   LOOP
     FOR policy_name IN
       SELECT p.polname FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid WHERE c.relname = table_name
@@ -427,6 +517,7 @@ DROP POLICY IF EXISTS "Member self lookup by token or code" ON group_members;
 DROP POLICY IF EXISTS "Group members access" ON group_members;
 CREATE POLICY "Member self lookup by token or code" ON group_members FOR SELECT USING (true);
 CREATE POLICY "Group members access" ON group_members FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Member slots access" ON member_slots FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "General authenticated access" ON users FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Agent accounts access" ON agent_accounts FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Daily payments access" ON daily_payments FOR ALL USING (true) WITH CHECK (true);

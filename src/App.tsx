@@ -17,6 +17,7 @@ import { SignupPage } from './pages/public/SignupPage';
 import { InviteAcceptPage } from './pages/public/InviteAcceptPage';
 import { MemberPortalPage } from './pages/public/MemberPortalPage';
 import { PaymentReturnPage } from './pages/public/PaymentReturnPage';
+import { LegalPage } from './pages/public/LegalPage';
 
 // Agent Pages
 import { AgentDashboardPage } from './pages/agent/AgentDashboardPage';
@@ -188,6 +189,12 @@ const AppContent: React.FC = () => {
         return <SignupPage onNavigate={handleNavigate} />;
       case '/payment/return':
         return <PaymentReturnPage onNavigate={handleNavigate} />;
+      case '/terms-of-service':
+        return <LegalPage document="terms" onNavigate={handleNavigate} />;
+      case '/privacy-policy':
+        return <LegalPage document="privacy" onNavigate={handleNavigate} />;
+      case '/refund-policy':
+        return <LegalPage document="refunds" onNavigate={handleNavigate} />;
 
       // Super Admin Protected Views
       case '/admin':
@@ -289,6 +296,11 @@ const AppContent: React.FC = () => {
           }}
         >
           © {new Date().getFullYear()} Susu Savings Vault. Secured by Bank-Grade 256-Bit SSL Encryption.
+          <nav aria-label="Legal policies" style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: '1rem', marginTop: '0.6rem' }}>
+            <button type="button" onClick={() => handleNavigate('/terms-of-service')} style={{ background: 'transparent', border: 0, color: 'inherit', textDecoration: 'underline', cursor: 'pointer' }}>Terms of Service</button>
+            <button type="button" onClick={() => handleNavigate('/refund-policy')} style={{ background: 'transparent', border: 0, color: 'inherit', textDecoration: 'underline', cursor: 'pointer' }}>Refund Policy</button>
+            <button type="button" onClick={() => handleNavigate('/privacy-policy')} style={{ background: 'transparent', border: 0, color: 'inherit', textDecoration: 'underline', cursor: 'pointer' }}>Privacy Policy</button>
+          </nav>
         </footer>
         <LiveChatWidget />
       </div>

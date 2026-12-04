@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { ArrowLeft, Banknote, Calendar, CheckCircle2, AlertCircle, Clock, Mail, Phone, Award } from 'lucide-react';
 import { ManualPayModal } from '../../components/agent/ManualPayModal';
+import { getWeekDays, getCycleWeekStart } from '../../utils/dates';
 
 interface MemberDetailPageProps {
   memberId: string;
@@ -9,7 +10,7 @@ interface MemberDetailPageProps {
 }
 
 export const MemberDetailPage: React.FC<MemberDetailPageProps> = ({ memberId, onNavigate }) => {
-  const { members, payments, schedule, group, getMemberReliability } = useSusu();
+  const { members, memberSlots, payments, schedule, group, getMemberReliability } = useSusu();
   const [manualPayOpen, setManualPayOpen] = useState(false);
 
   const member = members.find((m) => m.id === memberId && (group ? m.groupId === group.id : true));
@@ -29,10 +30,16 @@ export const MemberDetailPage: React.FC<MemberDetailPageProps> = ({ memberId, on
   }
 
   const memberPayments = payments.filter((p) => p.memberId === member.id);
+  const personSlots = memberSlots.filter((slot) => slot.memberId === member.id && slot.groupId === member.groupId && slot.status !== 'defaulted');
   const score = getMemberReliability(member.id);
 
-  // Scheduled payout week
-  const payoutWeek = schedule.find((s) => s.memberId === member.id);
+  const currentWeekStart = group ? getCycleWeekStart(group.cycleStartDate) : '';
+  const currentWeekDates = currentWeekStart ? getWeekDays(currentWeekStart) : [];
+  const paidThisWeek = payments
+    .filter((payment) => payment.memberId === member.id && currentWeekDates.includes(payment.paymentDate) && payment.status === 'paid')
+    .reduce((total, payment) => total + payment.amount, 0);
+  const dueThisWeek = personSlots.reduce((total, slot) => total + slot.amountPerWeek, 0);
+  const remainingThisWeek = Math.max(0, dueThisWeek - paidThisWeek);
 
   return (
     <div className="member-detail-page">
@@ -91,28 +98,32 @@ export const MemberDetailPage: React.FC<MemberDetailPageProps> = ({ memberId, on
       </div>
 
       <div className="detail-grid" style={{ marginTop: '1.5rem' }}>
-        {/* Payout Week Card */}
+        {/* Member Slot Contribution Summary */}
         <div className="card">
           <h3 style={{ fontSize: '1.1rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Calendar color="var(--color-gold-600)" /> Scheduled Payout Week
+            <Calendar color="var(--color-gold-600)" /> Slots &amp; This Week&apos;s Contributions
           </h3>
-          {payoutWeek ? (
+          {personSlots.length ? (
             <div>
-              <div style={{ fontSize: '1.3rem', fontWeight: 800, color: 'var(--color-emerald-950)' }}>
-                Week #{payoutWeek.weekNumber} Payout
+              <div style={{ display: 'grid', gap: '0.55rem', marginBottom: '1rem' }}>
+                {personSlots.map((slot) => {
+                  const payout = schedule.find((week) => week.slotId === slot.id);
+                  return (
+                    <div key={slot.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', padding: '0.65rem 0.75rem', background: 'var(--color-slate-50)', borderRadius: '8px' }}>
+                      <span><strong>{slot.slotName}</strong> · {group.currency}{slot.amountPerWeek.toFixed(2)}/week</span>
+                      <span>Week {slot.payoutWeek}{payout ? ` · ${group.currency}${payout.expectedPoolAmount.toFixed(2)} payout` : ''}</span>
+                    </div>
+                  );
+                })}
               </div>
-              <p style={{ color: 'var(--color-slate-600)', fontSize: '0.85rem', margin: '0.25rem 0 1rem' }}>
-                Dates: {payoutWeek.weekStartDate} to {payoutWeek.weekEndDate}
-              </p>
-              <div style={{ background: 'var(--color-slate-100)', padding: '0.85rem', borderRadius: 'var(--radius-md)', display: 'flex', justifyContent: 'space-between' }}>
-                <span>Expected Pooled Pool:</span>
-                <strong style={{ color: 'var(--color-emerald-800)', fontSize: '1.1rem' }}>
-                  {group.currency}{payoutWeek.expectedPoolAmount.toLocaleString()}
-                </strong>
+              <div style={{ display: 'grid', gap: '0.4rem', background: 'var(--color-slate-100)', padding: '0.85rem', borderRadius: 'var(--radius-md)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Total Due This Week:</span><strong>{group.currency}{dueThisWeek.toFixed(2)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Paid This Week:</span><strong>{group.currency}{paidThisWeek.toFixed(2)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: remainingThisWeek > 0 ? '#b91c1c' : 'var(--color-emerald-800)' }}><span>Remaining:</span><strong>{group.currency}{remainingThisWeek.toFixed(2)}</strong></div>
               </div>
             </div>
           ) : (
-            <p>No payout week scheduled yet.</p>
+            <p>No slots have been configured for this member.</p>
           )}
         </div>
 
@@ -138,6 +149,7 @@ export const MemberDetailPage: React.FC<MemberDetailPageProps> = ({ memberId, on
             <thead>
               <tr>
                 <th>Payment Date</th>
+                <th>Slot</th>
                 <th>Amount</th>
                 <th>Payment Method</th>
                 <th>Paystack Reference</th>
@@ -148,6 +160,7 @@ export const MemberDetailPage: React.FC<MemberDetailPageProps> = ({ memberId, on
               {memberPayments.map((p) => (
                 <tr key={p.id}>
                   <td>{p.paymentDate}</td>
+                  <td>{personSlots.find((slot) => slot.id === p.slotId)?.slotName || 'Legacy contribution'}</td>
                   <td><strong>{group.currency}{p.amount}</strong></td>
                   <td>
                     {p.paymentMethod === 'cash_override' ? 'Physical Cash (Agent Override)' : 'Paystack Online Checkout'}

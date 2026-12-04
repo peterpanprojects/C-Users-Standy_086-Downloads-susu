@@ -120,7 +120,6 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Visitor Action CTAs */}
             <div className="nav-actions">
               <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                <NotificationDropdown align="right" />
                 <button
                   className="btn-outline"
                   style={{
