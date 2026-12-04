@@ -9,8 +9,15 @@ interface InviteMemberModalProps {
   allowGroupSelection?: boolean;
 }
 
+function getFirstAvailablePayoutWeek(usedWeeks: number[]): number {
+  const used = new Set(usedWeeks);
+  let week = 1;
+  while (used.has(week)) week += 1;
+  return week;
+}
+
 export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, onClose, allowGroupSelection = false }) => {
-  const { inviteMember, group, groups } = useSusu();
+  const { inviteMember, group, groups, memberSlots } = useSusu();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
@@ -21,6 +28,9 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const targetGroup = groups.find((item) => item.id === selectedGroupId) || group;
+  const usedGroupPayoutWeeks = memberSlots
+    .filter((slot) => slot.groupId === targetGroup?.id)
+    .map((slot) => slot.payoutWeek);
 
   useEffect(() => {
     if (group && !selectedGroupId) setSelectedGroupId(group.id);
@@ -28,7 +38,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
 
   useEffect(() => {
     if (targetGroup) {
-      setSlots([{ slotName: '', amountPerWeek: 200, payoutWeek: 1 }]);
+      setSlots([{ slotName: '', amountPerWeek: 200, payoutWeek: getFirstAvailablePayoutWeek(usedGroupPayoutWeeks) }]);
     }
   }, [targetGroup?.id]);
 
@@ -71,7 +81,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
     setName('');
     setEmail('');
     setPhone('');
-    setSlots(targetGroup ? [{ slotName: '', amountPerWeek: 200, payoutWeek: 1 }] : []);
+    setSlots(targetGroup ? [{ slotName: '', amountPerWeek: 200, payoutWeek: getFirstAvailablePayoutWeek(usedGroupPayoutWeeks) }] : []);
     setErrorMessage('');
     setGeneratedInvite(null);
     onClose();
@@ -155,7 +165,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '0.75rem' }}>
                 <div>
                   <strong>Member slots</strong>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>1–5 slots. Payout weeks may be shared by different members.</div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>1–5 slots. Each payout week can be assigned to only one slot in this group.</div>
                 </div>
                 <button
                   type="button"
@@ -164,7 +174,10 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
                   onClick={() => setSlots((current) => [...current, {
                     slotName: '',
                     amountPerWeek: current[0]?.amountPerWeek || 200,
-                    payoutWeek: Math.max(0, ...current.map((slot) => slot.payoutWeek)) + 1
+                    payoutWeek: getFirstAvailablePayoutWeek([
+                      ...usedGroupPayoutWeeks,
+                      ...current.map((slot) => slot.payoutWeek)
+                    ])
                   }])}
                 >
                   <Plus size={15} /> Add Another Slot

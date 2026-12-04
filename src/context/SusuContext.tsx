@@ -1087,8 +1087,8 @@ const inviteMember = async (name: string, email: string, phone: string, slots: M
     if (!Number.isInteger(slot.payoutWeek) || slot.payoutWeek < 1) {
       throw new Error('Every payout week must be a positive whole number.');
     }
-    if (payoutWeeks.has(slot.payoutWeek)) {
-      throw new Error('A person cannot have two slots in the same payout week.');
+    if (payoutWeeks.has(slot.payoutWeek) || groupSlots.some((existing) => existing.payoutWeek === slot.payoutWeek)) {
+      throw new Error(`Payout week ${slot.payoutWeek} is already assigned in this group. Choose another week.`);
     }
     payoutWeeks.add(slot.payoutWeek);
     slotNames.add(normalizedName);
