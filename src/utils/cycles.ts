@@ -98,10 +98,65 @@ export function getCycleDate(group: SusuGroup, cycleNumber: number, kind: Schedu
       if (matches === cycleNumber) return candidate;
     }
     if (!includesWeekday && offset > 370 && matches < cycleNumber) {
-      throw new Error('The custom payout dates could not be found.');
+      throw new Error(`The custom ${kind} dates could not be found.`);
     }
   }
   throw new Error('The custom schedule requires a longer date search than supported.');
+}
+
+export function getFirstCycleDate(group: SusuGroup, kind: ScheduleKind = 'contribution'): string {
+  return getCycleDate(group, 1, kind);
+}
+
+export function isContributionPaymentDate(group: SusuGroup, date: string): boolean {
+  return date >= getFirstCycleDate(group, 'contribution');
+}
+
+export function getUpcomingDailyDates(group: SusuGroup, fromDate: string, count: number): string[] {
+  if (!Number.isInteger(count) || count < 0) {
+    throw new Error('The number of daily dates must be a non-negative whole number.');
+  }
+  const firstCycleDate = getFirstCycleDate(group);
+  let date = fromDate < firstCycleDate ? firstCycleDate : fromDate;
+  const dates: string[] = [];
+  while (dates.length < count) {
+    dates.push(date);
+    date = addDays(date, 1);
+  }
+  return dates;
+}
+
+export function getCycleDailyAmountMinor(
+  group: SusuGroup,
+  amountPerCycle: number,
+  date: string,
+  kind: ScheduleKind = 'contribution'
+): number {
+  const totalMinor = Math.round(amountPerCycle * 100);
+  if (!Number.isFinite(amountPerCycle) || amountPerCycle <= 0 || !Number.isSafeInteger(totalMinor)) {
+    throw new Error('The amount per cycle must be a positive amount with at most two decimal places.');
+  }
+
+  let cycleStart = getFirstCycleDate(group, kind);
+  if (date < cycleStart) return 0;
+  let nextCycleStart = getNextCycleDate(group, cycleStart, kind);
+  let iterations = 0;
+  while (date >= nextCycleStart) {
+    cycleStart = nextCycleStart;
+    nextCycleStart = getNextCycleDate(group, cycleStart, kind);
+    iterations += 1;
+    if (iterations >= 10000) throw new Error('Schedule exceeds supported cycle count.');
+  }
+
+  const cycleDays = (Date.parse(`${nextCycleStart}T00:00:00.000Z`) - Date.parse(`${cycleStart}T00:00:00.000Z`)) / DAY_MS;
+  const dayIndex = (Date.parse(`${date}T00:00:00.000Z`) - Date.parse(`${cycleStart}T00:00:00.000Z`)) / DAY_MS;
+  if (!Number.isInteger(cycleDays) || cycleDays < 1 || !Number.isInteger(dayIndex) || dayIndex < 0) {
+    throw new Error('The contribution date does not fall within a valid cycle.');
+  }
+
+  const baseAmountMinor = Math.floor(totalMinor / cycleDays);
+  const extraCentCount = totalMinor % cycleDays;
+  return baseAmountMinor + (dayIndex < extraCentCount ? 1 : 0);
 }
 
 export function getNextCycleDate(group: SusuGroup, afterDate: string, kind: ScheduleKind = 'contribution'): string {

@@ -3,8 +3,8 @@ import { useSusu } from '../../context/SusuContext';
 import { ArrowLeft, Banknote, Calendar, CheckCircle2, AlertCircle, Clock, Mail, Phone, Award } from 'lucide-react';
 import { ManualPayModal } from '../../components/agent/ManualPayModal';
 import { formatDateStr } from '../../utils/dates';
-import { getSlotCycleAmount } from '../../utils/rotation';
-import { getFrequencyLabel, getNextCycleDateOnOrAfter } from '../../utils/cycles';
+import { getSlotDailyAmount } from '../../utils/rotation';
+import { getFrequencyLabel, getUpcomingDailyDates } from '../../utils/cycles';
 
 interface MemberDetailPageProps {
   memberId: string;
@@ -36,19 +36,14 @@ export const MemberDetailPage: React.FC<MemberDetailPageProps> = ({ memberId, on
   const score = getMemberReliability(member.id);
 
   const today = formatDateStr(new Date());
-  const nextContributionDue = group ? getNextCycleDateOnOrAfter(group, today, 'contribution') : undefined;
-  const dueSlots = nextContributionDue
-    ? personSlots.filter((slot) => !payments.some((payment) =>
-      payment.status === 'paid' &&
-      payment.paymentDate === nextContributionDue &&
-      (payment.slotId === slot.id || (!payment.slotId && personSlots.length === 1 && payment.memberId === member.id))
-    ))
-    : [];
-  const dueThisCycle = dueSlots.reduce((total, slot) => total + getSlotCycleAmount(slot), 0);
-  const paidThisCycle = nextContributionDue
+  const nextContributionDue = group ? getUpcomingDailyDates(group, today, 1)[0] : undefined;
+  const amountDueToday = group && nextContributionDue
+    ? personSlots.reduce((total, slot) => total + getSlotDailyAmount(group, slot, nextContributionDue), 0)
+    : 0;
+  const paidToday = nextContributionDue
     ? payments.filter((payment) => payment.memberId === member.id && payment.paymentDate === nextContributionDue && payment.status === 'paid').reduce((total, payment) => total + payment.amount, 0)
     : 0;
-  const remainingThisCycle = Math.max(0, dueThisCycle - paidThisCycle);
+  const remainingToday = Math.max(0, amountDueToday - paidToday);
 
   return (
     <div className="member-detail-page">
@@ -127,10 +122,10 @@ export const MemberDetailPage: React.FC<MemberDetailPageProps> = ({ memberId, on
               </div>
               <div style={{ display: 'grid', gap: '0.4rem', background: 'var(--color-slate-100)', padding: '0.85rem', borderRadius: 'var(--radius-md)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Schedule:</span><strong>{group ? getFrequencyLabel(group.contributionFrequency) : '—'}</strong></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Next Contribution Due:</span><strong>{nextContributionDue || 'No upcoming cycle'}</strong></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Amount Due This Cycle:</span><strong>{group.currency}{dueThisCycle.toFixed(2)}</strong></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Paid This Cycle:</span><strong>{group.currency}{paidThisCycle.toFixed(2)}</strong></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: remainingThisCycle > 0 ? '#b91c1c' : 'var(--color-emerald-800)' }}><span>Remaining:</span><strong>{group.currency}{remainingThisCycle.toFixed(2)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Next Daily Contribution:</span><strong>{nextContributionDue || 'No upcoming contribution'}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Daily Installment Due:</span><strong>{group.currency}{amountDueToday.toFixed(2)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Paid Today:</span><strong>{group.currency}{paidToday.toFixed(2)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: remainingToday > 0 ? '#b91c1c' : 'var(--color-emerald-800)' }}><span>Remaining Today:</span><strong>{group.currency}{remainingToday.toFixed(2)}</strong></div>
               </div>
             </div>
           ) : (

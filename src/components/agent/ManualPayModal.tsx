@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { X, CheckCircle, Banknote, Calendar } from 'lucide-react';
-import { getSlotCycleAmount } from '../../utils/rotation';
+import { getSlotDailyAmount } from '../../utils/rotation';
 import { getScheduleDescription } from '../../utils/cycles';
 
 interface ManualPayModalProps {
@@ -36,15 +36,15 @@ export const ManualPayModal: React.FC<ManualPayModalProps> = ({
   }, [isOpen, defaultDateStr]);
 
   useEffect(() => {
-    setSelectedSlotIds(personSlots
+    setSelectedSlotIds(group ? personSlots
       .filter((slot) => !payments.some((payment) =>
         payment.paymentDate === dateStr &&
         payment.status === 'paid' &&
         (payment.slotId === slot.id || (!payment.slotId && personSlots.length === 1 && payment.memberId === selectedMemberId))
-      ))
-      .map((slot) => slot.id));
+      ) && getSlotDailyAmount(group, slot, dateStr) > 0)
+      .map((slot) => slot.id) : []);
     setErrorMessage('');
-  }, [selectedMemberId, dateStr, memberSlots, payments]);
+  }, [selectedMemberId, dateStr, memberSlots, payments, group]);
 
   if (!isOpen) return null;
 
@@ -72,8 +72,8 @@ export const ManualPayModal: React.FC<ManualPayModalProps> = ({
       const memName = groupMembers.find((m) => m.id === selectedMemberId)?.name || 'Member';
       const paidAmount = personSlots
         .filter((slot) => selectedSlotIds.includes(slot.id))
-        .reduce((total, slot) => total + getSlotCycleAmount(slot), 0);
-      alert(`Marked ${group.currency}${paidAmount.toFixed(2)} cash contribution for ${memName} on ${dateStr}.`);
+        .reduce((total, slot) => total + getSlotDailyAmount(group, slot, dateStr), 0);
+      alert(`Marked ${group.currency}${paidAmount.toFixed(2)} daily contribution for ${memName} on ${dateStr}.`);
       onClose();
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Unable to save this cash payment.');
@@ -123,7 +123,7 @@ export const ManualPayModal: React.FC<ManualPayModalProps> = ({
           </div>
 
           <div className="form-group">
-            <label className="form-label">Select slots paid for this contribution cycle</label>
+            <label className="form-label">Select slots paid for this day&apos;s installment</label>
             <div style={{ display: 'grid', gap: '0.5rem' }}>
               {personSlots.map((slot) => {
                 const isPaid = payments.some((payment) =>
@@ -131,27 +131,29 @@ export const ManualPayModal: React.FC<ManualPayModalProps> = ({
                   payment.status === 'paid' &&
                   (payment.slotId === slot.id || (!payment.slotId && personSlots.length === 1 && payment.memberId === selectedMemberId))
                 );
+                const dailyAmount = getSlotDailyAmount(group, slot, dateStr);
                 const isSelected = selectedSlotIds.includes(slot.id);
+                const hasNoInstallment = dailyAmount <= 0;
                 return (
                   <label key={slot.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.7rem 0.8rem', border: '1px solid var(--color-slate-200)', borderRadius: '8px', background: isPaid ? 'var(--color-emerald-50)' : '#fff' }}>
                     <span>
                       <input
                         type="checkbox"
                         checked={isPaid || isSelected}
-                        disabled={isCashDisabled || isPaid}
+                        disabled={isCashDisabled || isPaid || hasNoInstallment}
                         onChange={() => setSelectedSlotIds((current) => isSelected ? current.filter((id) => id !== slot.id) : [...current, slot.id])}
                         style={{ marginRight: '0.55rem' }}
                       />
                       <strong>{slot.slotName}</strong> · {group.currency}{slot.amountPerCycle.toFixed(2)}/cycle · Payout cycle {slot.payoutCycleNumber}
                     </span>
-                    <strong>{isPaid ? 'Paid' : `${group.currency}${getSlotCycleAmount(slot).toFixed(2)} per cycle`}</strong>
+                    <strong>{isPaid ? 'Paid' : hasNoInstallment ? 'No installment due' : `${group.currency}${dailyAmount.toFixed(2)} today`}</strong>
                   </label>
                 );
               })}
               {personSlots.length === 0 && <span style={{ color: 'var(--color-slate-500)', fontSize: '0.85rem' }}>No payable slots found for this member.</span>}
             </div>
             <div style={{ marginTop: '0.65rem', fontWeight: 700, textAlign: 'right' }}>
-              Selected total: {group.currency}{personSlots.filter((slot) => selectedSlotIds.includes(slot.id)).reduce((sum, slot) => sum + getSlotCycleAmount(slot), 0).toFixed(2)}
+              Selected total: {group.currency}{personSlots.filter((slot) => selectedSlotIds.includes(slot.id)).reduce((sum, slot) => sum + getSlotDailyAmount(group, slot, dateStr), 0).toFixed(2)}
             </div>
           </div>
 
@@ -175,7 +177,7 @@ export const ManualPayModal: React.FC<ManualPayModalProps> = ({
             <input
               type="text"
               className="form-input"
-              value={`${group.currency} ${personSlots.filter((slot) => selectedSlotIds.includes(slot.id)).reduce((sum, slot) => sum + getSlotCycleAmount(slot), 0).toFixed(2)} selected cycle total (${getScheduleDescription(group)})`}
+              value={`${group.currency} ${personSlots.filter((slot) => selectedSlotIds.includes(slot.id)).reduce((sum, slot) => sum + getSlotDailyAmount(group, slot, dateStr), 0).toFixed(2)} selected daily installment (${getScheduleDescription(group)})`}
               disabled
               style={{ background: 'var(--color-slate-100)', fontWeight: 700 }}
             />

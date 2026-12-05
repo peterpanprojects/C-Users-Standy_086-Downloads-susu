@@ -8,8 +8,8 @@ import { EditMemberProfileModal } from '../../components/admin/EditMemberProfile
 import { DeleteMemberModal } from '../../components/admin/DeleteMemberModal';
 import { GroupMember } from '../../types/susu';
 import { formatDateStr } from '../../utils/dates';
-import { getSlotCycleAmount } from '../../utils/rotation';
-import { getFrequencyLabel, getNextCycleDateOnOrAfter, isCycleDue } from '../../utils/cycles';
+import { getSlotCycleAmount, getSlotDailyAmount } from '../../utils/rotation';
+import { getFrequencyLabel, getUpcomingDailyDates } from '../../utils/cycles';
 
 interface MembersListPageProps {
   onNavigate: (path: string) => void;
@@ -43,7 +43,7 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
 
   const todayStr = formatDateStr(new Date());
-  const nextContributionDate = getNextCycleDateOnOrAfter(group, todayStr, 'contribution');
+  const nextContributionDate = getUpcomingDailyDates(group, todayStr, 1)[0];
 
   const agentGroupsList = myGroups;
 
@@ -193,14 +193,14 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
                 displayMembers.map((mem) => {
                   const score = getMemberReliability(mem.id);
                   const personSlots = memberSlots.filter((slot) => slot.memberId === mem.id && slot.status !== 'defaulted');
-                  const isScheduledDate = isCycleDue(group, nextContributionDate, 'contribution');
                   const dueSlots = personSlots.filter((slot) => !payments.some((payment) =>
                     payment.status === 'paid' &&
                     payment.paymentDate === nextContributionDate &&
                     (payment.slotId === slot.id || (!payment.slotId && personSlots.length === 1 && payment.memberId === mem.id))
                   ));
-                  const nextDueAmount = isScheduledDate ? dueSlots.reduce((total, slot) => total + getSlotCycleAmount(slot), 0) : 0;
-                  const isPaidNextCycle = isScheduledDate && personSlots.length > 0 && nextDueAmount === 0;
+                  const nextDueAmount = dueSlots.reduce((total, slot) => total + getSlotDailyAmount(group, slot, nextContributionDate), 0);
+                  const hasDailyInstallment = personSlots.some((slot) => getSlotDailyAmount(group, slot, nextContributionDate) > 0);
+                  const isPaidNextDay = hasDailyInstallment && personSlots.length > 0 && nextDueAmount === 0;
 
                   return (
                     <tr key={mem.id}>
@@ -288,7 +288,7 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
 
                       {/* Next Contribution Status */}
                       <td>
-                        {isPaidNextCycle ? (
+                        {isPaidNextDay ? (
                           <span
                             style={{
                               display: 'inline-flex',
@@ -304,6 +304,8 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
                           >
                             <CheckCircle2 size={12} /> Paid
                           </span>
+                        ) : !hasDailyInstallment ? (
+                          <span className="status-pill pending">No installment due · {nextContributionDate}</span>
                         ) : (
                           <span
                             style={{
@@ -318,7 +320,7 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
                               fontWeight: 700
                             }}
                           >
-                            <AlertCircle size={12} /> {group.currency}{nextDueAmount.toFixed(2)} · {nextContributionDate}
+                            <AlertCircle size={12} /> {group.currency}{nextDueAmount.toFixed(2)} today · {nextContributionDate}
                           </span>
                         )}
                       </td>

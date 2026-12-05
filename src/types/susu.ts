@@ -232,7 +232,7 @@ export interface PayoutScheduleWeek {
   weekStartDate: string; // Monday (YYYY-MM-DD)
   weekEndDate: string; // Sunday (YYYY-MM-DD)
   status: PayoutWeekStatus;
-  expectedPoolAmount: number; // fixedDailyAmount * 7 * N
+  expectedPoolAmount: number; // Expected contributions accumulated for this payout interval
   paidOutAt?: string;
   isAvailable?: boolean;
 }

@@ -20,10 +20,10 @@ import {
 } from '../types/susu';
 
 import { formatDateStr, getNearestMonday } from '../utils/dates';
-import { generateSlotPayoutSchedule, getSlotCycleAmount, reorderRotationQueue, shuffleFutureRotation } from '../utils/rotation';
+import { generateSlotPayoutSchedule, getSlotDailyAmount, reorderRotationQueue, shuffleFutureRotation } from '../utils/rotation';
 import { generatePaystackReference } from '../utils/paystack';
 import { DatabaseService, mapAgentAccount, supabase } from '../services/db';
-import { getNextCycleDateOnOrAfter, isCycleDue } from '../utils/cycles';
+import { getUpcomingDailyDates, isContributionPaymentDate } from '../utils/cycles';
 
 // --- FIX 1: Define AgentMessage here ---
 export interface AgentMessage {
@@ -1314,9 +1314,12 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
 
   const markCashPayment = async (memberId: string, dateStr: string, slotIds: string[]) => {
     if (!group || !slotIds.length) throw new Error('Select at least one slot for this payment.');
-    if (!isCycleDue(group, dateStr, 'contribution')) {
-      throw new Error('This date is not a scheduled contribution date for the selected group.');
+    if (!isContributionPaymentDate(group, dateStr)) {
+      throw new Error('This date is before the group contribution schedule starts.');
     }
+    const allMemberSlots = memberSlots.filter(
+      (slot) => slot.memberId === memberId && slot.groupId === group.id && slot.status !== 'defaulted'
+    );
     const memberSlotsForPayment = memberSlots.filter(
       (slot) => slot.memberId === memberId && slot.groupId === group.id && slotIds.includes(slot.id) && slot.status !== 'defaulted'
     );
@@ -1326,10 +1329,15 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
 
     const paidAt = new Date().toISOString();
     const newPayments = memberSlotsForPayment.map((slot) => {
-      const existing = payments.find((payment) => payment.slotId === slot.id && payment.paymentDate === dateStr);
+      const existing = payments.find((payment) =>
+        payment.paymentDate === dateStr &&
+        (payment.slotId === slot.id || (!payment.slotId && allMemberSlots.length === 1 && payment.memberId === memberId))
+      );
       if (existing?.status === 'paid') {
         throw new Error(`${slot.slotName} is already paid for ${dateStr}.`);
       }
+      const dailyAmount = getSlotDailyAmount(group, slot, dateStr);
+      if (dailyAmount <= 0) throw new Error(`${slot.slotName} has no installment due on ${dateStr}.`);
       return {
         ...existing,
         id: existing?.id || `pay-${slot.id}-${dateStr}`,
@@ -1337,7 +1345,7 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
         memberId,
         slotId: slot.id,
         paymentDate: dateStr,
-        amount: getSlotCycleAmount(slot),
+        amount: dailyAmount,
         status: 'paid' as const,
         paymentMethod: 'cash_override' as const,
         paidAt
@@ -1367,11 +1375,11 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
    const remindMember = async (memberId: string) => {
     const mem = members.find(m => m.id === memberId);
     if (!mem || !group) return;
-    const memberCycleAmount = memberSlots
-      .filter((slot) => slot.memberId === memberId && slot.groupId === group.id && slot.status !== 'defaulted')
-      .reduce((total, slot) => total + getSlotCycleAmount(slot), 0);
-    const dueDate = getNextCycleDateOnOrAfter(group, formatDateStr(new Date()), 'contribution');
-    const text = `Hi ${mem.name}, please make your next scheduled contribution of ${group.currency}${memberCycleAmount.toFixed(2)} by ${dueDate}.`;
+     const dueDate = getUpcomingDailyDates(group, formatDateStr(new Date()), 1)[0];
+     const memberDailyAmount = memberSlots
+       .filter((slot) => slot.memberId === memberId && slot.groupId === group.id && slot.status !== 'defaulted')
+       .reduce((total, slot) => total + getSlotDailyAmount(group, slot, dueDate), 0);
+     const text = `Hi ${mem.name}, please make your daily contribution installment of ${group.currency}${memberDailyAmount.toFixed(2)} by ${dueDate}.`;
     try {
       const { supabase } = await import('../services/db');
       if (supabase) {
@@ -1434,8 +1442,8 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
 
   const processPayment = async (memberId: string, dates: string[], method: PaymentMethod, paystackRef?: string, feePaid = 0) => {
     if (!group || dates.length === 0) throw new Error('Payment could not be saved because its group or payment dates are missing.');
-    if (dates.some((date) => !isCycleDue(group, date, 'contribution'))) {
-      throw new Error('One or more payment dates are not scheduled contribution dates for this group.');
+    if (dates.some((date) => !isContributionPaymentDate(group, date))) {
+      throw new Error('One or more payment dates are before this group contribution schedule starts.');
     }
     const ref = paystackRef || generatePaystackReference();
     const paidTimestamp = new Date().toISOString();
@@ -1445,9 +1453,17 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
     );
     if (!memberSlotsForPayment.length) throw new Error('No contribution slots are configured for this member.');
     const updatedPayments = memberSlotsForPayment.flatMap((slot) => dates
-      .filter((date) => !payments.some((payment) => payment.slotId === slot.id && payment.paymentDate === date && payment.status === 'paid'))
+      .filter((date) => !payments.some((payment) =>
+        payment.paymentDate === date &&
+        payment.status === 'paid' &&
+        (payment.slotId === slot.id || (!payment.slotId && memberSlotsForPayment.length === 1 && payment.memberId === memberId))
+      ))
+      .filter((date) => getSlotDailyAmount(group, slot, date) > 0)
       .map((date) => {
-        const existing = payments.find((payment) => payment.slotId === slot.id && payment.paymentDate === date);
+        const existing = payments.find((payment) =>
+          payment.paymentDate === date &&
+          (payment.slotId === slot.id || (!payment.slotId && memberSlotsForPayment.length === 1 && payment.memberId === memberId))
+        );
         return {
           ...existing,
           id: existing?.id || `pay-${slot.id}-${date}`,
@@ -1455,13 +1471,14 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
           memberId,
           slotId: slot.id,
           paymentDate: date,
-          amount: getSlotCycleAmount(slot),
+          amount: getSlotDailyAmount(group, slot, date),
           platformFee: 0,
           status: 'paid' as const,
           paymentMethod: method,
           paidAt: paidTimestamp
         };
       }));
+    if (!updatedPayments.length) throw new Error('There are no unpaid daily installments to record for the selected dates.');
     if (updatedPayments.length > 0) {
       updatedPayments[0].platformFee = platformFee;
       if (method === 'paystack') updatedPayments[0].paystackReference = ref;

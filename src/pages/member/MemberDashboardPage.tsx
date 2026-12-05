@@ -3,8 +3,8 @@ import { useSusu } from '../../context/SusuContext';
 import { isToday, formatShortDate, getDayOfWeekShort, formatDateStr } from '../../utils/dates';
 import { CreditCard, CheckCircle2, Flame, Calendar, Clock, AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react';
 import { PaystackModal } from '../../components/member/PaystackModal';
-import { getSlotCycleAmount } from '../../utils/rotation';
-import { getScheduleDescription, getNextCycleDate, getNextCycleDateOnOrAfter, isCycleDue } from '../../utils/cycles';
+import { getSlotDailyAmount } from '../../utils/rotation';
+import { getScheduleDescription, getUpcomingDailyDates, isContributionPaymentDate } from '../../utils/cycles';
 
 interface MemberDashboardPageProps {
   onNavigate: (path: string) => void;
@@ -43,25 +43,20 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
 
   const personSlots = memberSlots.filter((slot) => slot.memberId === currentMember.id && slot.groupId === group.id && slot.status !== 'defaulted');
   const todayStr = formatDateStr(new Date());
-  const nextContributionDate = getNextCycleDateOnOrAfter(group, todayStr, 'contribution');
-  const currentCycleDates = [nextContributionDate];
-  while (currentCycleDates.length < 7) {
-    currentCycleDates.push(getNextCycleDate(group, currentCycleDates[currentCycleDates.length - 1], 'contribution'));
-  }
-  const getDayPaid = (date: string) => payments
-    .filter((payment) => payment.memberId === currentMember.id && payment.paymentDate === date && payment.status === 'paid')
-    .reduce((total, payment) => total + payment.amount, 0);
+  const dailyContributionDates = getUpcomingDailyDates(group, todayStr, 7);
+  const nextContributionDate = dailyContributionDates[0];
   const isSlotPaid = (slotId: string, date: string) => payments.some((payment) =>
     payment.paymentDate === date &&
     payment.status === 'paid' &&
     (payment.slotId === slotId || (!payment.slotId && personSlots.length === 1 && payment.memberId === currentMember.id))
   );
-  const getDayDue = (date: string) => !isCycleDue(group, date, 'contribution')
-    ? 0
-    : personSlots.filter((slot) => !isSlotPaid(slot.id, date)).reduce((total, slot) => total + getSlotCycleAmount(slot), 0);
-  const payableDate = isCycleDue(group, todayStr, 'contribution') ? todayStr : nextContributionDate;
+  const getDayDue = (date: string) => personSlots
+    .filter((slot) => !isSlotPaid(slot.id, date))
+    .reduce((total, slot) => total + getSlotDailyAmount(group, slot, date), 0);
+  const payableDate = nextContributionDate;
   const payableAmount = getDayDue(payableDate);
-  const isPayableDatePaid = personSlots.length > 0 && isCycleDue(group, payableDate, 'contribution') && payableAmount === 0;
+  const hasInstallmentDue = personSlots.some((slot) => getSlotDailyAmount(group, slot, payableDate) > 0);
+  const isPayableDatePaid = personSlots.length > 0 && hasInstallmentDue && payableAmount === 0;
 
   const myPayoutWeeks = schedule.filter((week) => week.memberId === currentMember.id && week.slotId);
 
@@ -74,11 +69,11 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
     setPayModalOpen(true);
   };
 
-  const handlePayUpcomingCycles = () => {
-    const unpaidCycles = currentCycleDates.filter((date) => {
+  const handlePayUpcomingDays = () => {
+    const unpaidDays = dailyContributionDates.filter((date) => {
       return getDayDue(date) > 0;
     });
-    setSelectedDatesToPay(unpaidCycles.length > 0 ? unpaidCycles : [payableDate]);
+    setSelectedDatesToPay(unpaidDays.length > 0 ? unpaidDays : [payableDate]);
     setPayModalOpen(true);
   };
 
@@ -99,8 +94,8 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
             <div style={{ background: 'rgba(229, 169, 60, 0.2)', border: '1px solid var(--color-gold-500)', padding: '0.5rem 1rem', borderRadius: 'var(--radius-lg)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <Flame size={24} color="#F3C059" />
               <div>
-                <span style={{ fontSize: '0.7rem', color: 'var(--color-gold-300)', display: 'block' }}>Contribution Cycles Paid</span>
-                <span style={{ fontSize: '1.2rem', fontWeight: 800, color: '#fff' }}>{streakCycles} Cycles 🔥</span>
+                <span style={{ fontSize: '0.7rem', color: 'var(--color-gold-300)', display: 'block' }}>Contribution Days Paid</span>
+                <span style={{ fontSize: '1.2rem', fontWeight: 800, color: '#fff' }}>{streakCycles} Days 🔥</span>
               </div>
             </div>
           </div>
@@ -115,7 +110,7 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
             <div>
               <span style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)', fontWeight: 600 }}>Next Contribution · {payableDate}</span>
               <h2 style={{ fontSize: '1.6rem', marginTop: '0.25rem' }}>
-                {isPayableDatePaid ? 'Paid for This Cycle ✓' : `${group.currency}${payableAmount.toFixed(2)} Due`}
+                {isPayableDatePaid ? 'Paid for Today ✓' : hasInstallmentDue ? `${group.currency}${payableAmount.toFixed(2)} Due` : 'No installment due'}
               </h2>
             </div>
             <div style={{ background: isPayableDatePaid ? 'var(--color-emerald-100)' : 'var(--color-gold-100)', padding: '0.6rem', borderRadius: '12px' }}>
@@ -126,16 +121,18 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
           <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)', margin: '0.75rem 0 1.25rem' }}>
             {isPayableDatePaid
               ? 'Thank you! Your payment is confirmed and logged in the group ledger.'
-              : `${getScheduleDescription(group)} contribution. Pay via Paystack online checkout (Card or Mobile Money).`}
+              : hasInstallmentDue
+                ? `${getScheduleDescription(group)} cycle. Pay today's daily installment via Paystack (Card or Mobile Money).`
+                : 'No daily installment is scheduled for this date.'}
           </p>
 
           {!isPayableDatePaid ? (
             <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <button className="btn-gold" style={{ flex: 1, justifyContent: 'center' }} onClick={handlePayToday}>
-                Pay This Cycle ({group.currency}{payableAmount.toFixed(2)})
+              <button className="btn-gold" style={{ flex: 1, justifyContent: 'center' }} onClick={handlePayToday} disabled={!hasInstallmentDue}>
+                Pay Today ({group.currency}{payableAmount.toFixed(2)})
               </button>
-              <button className="btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={handlePayUpcomingCycles}>
-                Pay Upcoming Cycles
+              <button className="btn-primary" style={{ flex: 1, justifyContent: 'center' }} onClick={handlePayUpcomingDays}>
+                Pay Upcoming Days
               </button>
             </div>
           ) : (
@@ -188,14 +185,17 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
       {/* Contribution schedule */}
       <div className="card" style={{ marginTop: '2rem' }}>
         <h3 style={{ fontSize: '1.2rem', marginBottom: '1rem' }}>
-          Contribution Schedule · {getScheduleDescription(group)}
+          Daily Contribution Schedule · {getScheduleDescription(group)}
         </h3>
         <div className="week-grid">
-          {currentCycleDates.map((dStr) => {
-            const due = isCycleDue(group, dStr, 'contribution');
+          {dailyContributionDates.map((dStr) => {
+            const due = isContributionPaymentDate(group, dStr);
             const remaining = getDayDue(dStr);
-            const status = due && remaining <= 0
+            const hasInstallment = personSlots.some((slot) => getSlotDailyAmount(group, slot, dStr) > 0);
+            const status = due && hasInstallment && remaining <= 0
               ? 'paid'
+              : due && !hasInstallment
+                ? 'no_due'
               : due && dStr < todayStr
                 ? 'missed'
                 : due ? 'pending' : 'upcoming';
@@ -207,6 +207,8 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
                 <div className="day-status">
                   {!due ? (
                     <span className="status-pill pending">Upcoming</span>
+                  ) : status === 'no_due' ? (
+                    <span className="status-pill pending">No installment due</span>
                   ) : status === 'paid' ? (
                     <span className="status-pill paid"><CheckCircle2 size={12} /> Paid</span>
                   ) : status === 'missed' ? (

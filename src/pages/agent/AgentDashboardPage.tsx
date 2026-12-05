@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 
 import { useSusu } from '../../context/SusuContext';
 import { formatDateStr } from '../../utils/dates';
-import { getSlotCycleAmount } from '../../utils/rotation';
-import { getFrequencyLabel, getNextCycleDateOnOrAfter, getScheduleDescription } from '../../utils/cycles';
+import { getSlotDailyAmount } from '../../utils/rotation';
+import { getFrequencyLabel, getUpcomingDailyDates, getScheduleDescription } from '../../utils/cycles';
 import { Banknote, Users, Calendar, ArrowUpRight, CheckCircle2, Clock, AlertCircle, Plus, CreditCard, Sliders, Layers, MessageCircle } from 'lucide-react';
 import { InviteMemberModal } from '../../components/agent/InviteMemberModal';
 import { ManualPayModal } from '../../components/agent/ManualPayModal';
@@ -48,11 +48,11 @@ const isConnected = !!payoutSubaccount || !!payoutMomo;
   const currentGroupMembers = members.filter((m) => m.groupId === group.id);
   const currentGroupSlots = memberSlots.filter((slot) => slot.groupId === group.id && slot.status !== 'defaulted');
   const todayStr = formatDateStr(new Date());
-  const nextContributionDate = getNextCycleDateOnOrAfter(group, todayStr, 'contribution');
-  const currentCyclePayments = payments.filter((payment) => payment.groupId === group.id && payment.paymentDate === nextContributionDate && payment.status === 'paid');
-  const totalExpectedThisCycle = currentGroupSlots.reduce((total, slot) => total + getSlotCycleAmount(slot), 0);
-  const totalCollectedThisCycle = currentCyclePayments.reduce((total, payment) => total + payment.amount, 0);
-  const collectionPercentage = Math.round((totalCollectedThisCycle / (totalExpectedThisCycle || 1)) * 100) || 0;
+  const nextContributionDate = getUpcomingDailyDates(group, todayStr, 1)[0];
+  const currentDayPayments = payments.filter((payment) => payment.groupId === group.id && payment.paymentDate === nextContributionDate && payment.status === 'paid');
+  const totalExpectedToday = currentGroupSlots.reduce((total, slot) => total + getSlotDailyAmount(group, slot, nextContributionDate), 0);
+  const totalCollectedToday = currentDayPayments.reduce((total, payment) => total + payment.amount, 0);
+  const collectionPercentage = Math.round((totalCollectedToday / (totalExpectedToday || 1)) * 100) || 0;
   const nextPayout = schedule
     .filter((slot) => slot.slotId && slot.status !== 'paid_out')
     .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''))[0];
@@ -120,8 +120,8 @@ const isConnected = !!payoutSubaccount || !!payoutMomo;
 
       <div className="metrics-grid">
         <div className="card metric-card">
-          <div className="metric-header"><span className="metric-title">Collected This Cycle</span><Banknote size={20} color="var(--color-emerald-700)" /></div>
-          <div className="metric-value">{group.currency}{totalCollectedThisCycle.toLocaleString()}<span className="metric-total">/ {group.currency}{totalExpectedThisCycle.toLocaleString()}</span></div>
+          <div className="metric-header"><span className="metric-title">Collected Today · {nextContributionDate}</span><Banknote size={20} color="var(--color-emerald-700)" /></div>
+          <div className="metric-value">{group.currency}{totalCollectedToday.toLocaleString()}<span className="metric-total">/ {group.currency}{totalExpectedToday.toLocaleString()}</span></div>
           <div className="progress-bar-bg"><div className="progress-bar-fill" style={{ width: `${collectionPercentage}%` }} /></div>
           <span className="metric-sub">{collectionPercentage}% collected</span>
         </div>
@@ -139,7 +139,7 @@ const isConnected = !!payoutSubaccount || !!payoutMomo;
 
       <div className="card" style={{ marginTop: '2rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-          <div><h3 style={{ fontSize: '1.2rem' }}>Next Contribution Cycle</h3><p style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)' }}>{nextContributionDate} · {getScheduleDescription(group)}</p></div>
+          <div><h3 style={{ fontSize: '1.2rem' }}>Daily Contributions</h3><p style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)' }}>{nextContributionDate} · Cycle: {getScheduleDescription(group)}</p></div>
           <button className="btn-outline" style={{ fontSize: '0.8rem' }} onClick={() => onNavigate('/agent/payments')}>View Ledger <ArrowUpRight size={14} /></button>
         </div>
         <div className="table-responsive">
@@ -148,8 +148,8 @@ const isConnected = !!payoutSubaccount || !!payoutMomo;
             <tbody>
               {currentGroupMembers.length === 0? <tr><td colSpan={4} style={{ textAlign: 'center', padding: '2.5rem 1rem' }}>No members yet. Click + Invite.</td></tr> : currentGroupMembers.map((mem) => {
                 const memSlots = currentGroupSlots.filter((slot) => slot.memberId === mem.id);
-                const due = memSlots.reduce((total, slot) => total + getSlotCycleAmount(slot), 0);
-                const paid = currentCyclePayments.filter((payment) => payment.memberId === mem.id).reduce((total, payment) => total + payment.amount, 0);
+                const due = memSlots.reduce((total, slot) => total + getSlotDailyAmount(group, slot, nextContributionDate), 0);
+                const paid = currentDayPayments.filter((payment) => payment.memberId === mem.id).reduce((total, payment) => total + payment.amount, 0);
                 const status = due > 0 && paid + 0.001 >= due ? 'paid' : nextContributionDate < todayStr ? 'missed' : 'pending';
                 return (
                   <tr key={mem.id}>

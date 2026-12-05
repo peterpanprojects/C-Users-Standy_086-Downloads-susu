@@ -3,8 +3,8 @@ import { useSusu } from '../../context/SusuContext';
 import { formatShortDate, getDayOfWeekShort, formatDateStr } from '../../utils/dates';
 import { CheckCircle2, ArrowRight } from 'lucide-react';
 import { PaystackModal } from '../../components/member/PaystackModal';
-import { getSlotCycleAmount } from '../../utils/rotation';
-import { getFrequencyLabel, getNextCycleDate, getNextCycleDateOnOrAfter } from '../../utils/cycles';
+import { getSlotDailyAmount } from '../../utils/rotation';
+import { getFrequencyLabel, getUpcomingDailyDates } from '../../utils/cycles';
 
 export const MemberPayPage: React.FC = () => {
   const { activeMemberId, members, memberSlots, group, payments } = useSusu();
@@ -29,18 +29,16 @@ export const MemberPayPage: React.FC = () => {
   const personSlots = memberSlots.filter((slot) => slot.memberId === currentMember.id && slot.groupId === group.id && slot.status !== 'defaulted');
 
   const todayStr = formatDateStr(new Date());
-  const scheduledDates = [getNextCycleDateOnOrAfter(group, todayStr, 'contribution')];
-  while (scheduledDates.length < 7) {
-    scheduledDates.push(getNextCycleDate(group, scheduledDates[scheduledDates.length - 1], 'contribution'));
-  }
+  const scheduledDates = getUpcomingDailyDates(group, todayStr, 7);
   const getDayDue = (date: string) => personSlots
     .filter((slot) => !payments.some((payment) =>
       payment.status === 'paid' &&
       payment.paymentDate === date &&
       (payment.slotId === slot.id || (!payment.slotId && personSlots.length === 1 && payment.memberId === currentMember.id))
     ))
-    .reduce((total, slot) => total + getSlotCycleAmount(slot), 0);
+    .reduce((total, slot) => total + getSlotDailyAmount(group, slot, date), 0);
   const handleSelectDay = (dStr: string) => {
+    if (getDayDue(dStr) <= 0) return;
     if (selectedDates.includes(dStr)) {
       setSelectedDates(selectedDates.filter((d) => d !== dStr));
     } else {
@@ -67,13 +65,13 @@ export const MemberPayPage: React.FC = () => {
       <div style={{ marginBottom: '1.5rem' }}>
         <h1 style={{ fontSize: '2rem' }}>Pay Contribution</h1>
         <p style={{ color: 'var(--color-slate-600)', fontSize: '0.9rem' }}>
-          Contributions follow this group&apos;s {getFrequencyLabel(group.contributionFrequency).toLowerCase()} schedule. Each slot&apos;s amount is due on each scheduled date.
+          Contributions follow this group&apos;s {getFrequencyLabel(group.contributionFrequency).toLowerCase()} cycle. Each slot&apos;s cycle amount is split into daily installments.
         </p>
       </div>
 
       <div className="card" style={{ marginBottom: '1.5rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <h3 style={{ fontSize: '1.15rem' }}>Select Contribution Cycles</h3>
+          <h3 style={{ fontSize: '1.15rem' }}>Select Daily Contributions</h3>
           <button className="btn-outline" style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }} onClick={handleSelectAllDue}>
             Select All Due
           </button>
@@ -82,7 +80,9 @@ export const MemberPayPage: React.FC = () => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginBottom: '1.5rem' }}>
           {scheduledDates.map((dStr) => {
             const amountDue = getDayDue(dStr);
-            const isPaid = personSlots.length > 0 && amountDue === 0;
+            const hasInstallment = personSlots.some((slot) => getSlotDailyAmount(group, slot, dStr) > 0);
+            const isPaid = personSlots.length > 0 && hasInstallment && amountDue === 0;
+            const noInstallmentDue = !hasInstallment;
             const isSelected = selectedDates.includes(dStr);
 
             return (
@@ -96,9 +96,9 @@ export const MemberPayPage: React.FC = () => {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  cursor: isPaid ? 'default' : 'pointer'
+                  cursor: isPaid || noInstallmentDue ? 'default' : 'pointer'
                 }}
-                onClick={() => !isPaid && handleSelectDay(dStr)}
+                onClick={() => !isPaid && !noInstallmentDue && handleSelectDay(dStr)}
               >
                 <div>
                   <strong style={{ fontSize: '0.95rem', color: 'var(--color-emerald-950)' }}>
@@ -117,6 +117,8 @@ export const MemberPayPage: React.FC = () => {
                   </span>
                   {isPaid ? (
                     <span className="status-pill paid"><CheckCircle2 size={12} /> Paid</span>
+                  ) : noInstallmentDue ? (
+                    <span className="status-pill pending">No installment due</span>
                   ) : (
                     <input
                       type="checkbox"
@@ -133,7 +135,7 @@ export const MemberPayPage: React.FC = () => {
 
         <div style={{ background: 'var(--color-slate-100)', padding: '1rem', borderRadius: 'var(--radius-md)', marginBottom: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <span style={{ fontSize: '0.8rem', color: 'var(--color-slate-600)' }}>Selected ({selectedDates.length} cycles):</span>
+            <span style={{ fontSize: '0.8rem', color: 'var(--color-slate-600)' }}>Selected ({selectedDates.length} days):</span>
             <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--color-emerald-950)' }}>
               {group.currency}{totalAmountToPay.toFixed(2)}
             </div>

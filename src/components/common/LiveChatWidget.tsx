@@ -67,7 +67,7 @@ export const LiveChatWidget: React.FC = () => {
     }
 
     if (q.includes('pay') || q.includes('daily') || q.includes('deposit') || q.includes('contribution')) {
-      return `💳 Contributions follow your group's ${group ? getFrequencyLabel(group.contributionFrequency).toLowerCase() : 'configured'} schedule. Each slot's amount is due on scheduled dates. Pay via Paystack or ask your Agent to record an in-person cash payment.`;
+      return `💳 Contributions follow your group's ${group ? getFrequencyLabel(group.contributionFrequency).toLowerCase() : 'configured'} cycle. Each slot's cycle amount is split into daily installments, with any leftover cents spread across days. Pay via Paystack or ask your Agent to record an in-person cash payment.`;
     }
 
     if (q.includes('invite') || q.includes('token') || q.includes('code') || q.includes('join')) {

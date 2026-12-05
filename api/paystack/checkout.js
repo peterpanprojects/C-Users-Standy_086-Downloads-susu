@@ -155,6 +155,73 @@ function isScheduledDate(group, date) {
   return false;
 }
 
+function getCycleDate(group, cycleNumber) {
+  const startDate = group.start_date || group.cycle_start_date;
+  const frequency = group.contribution_frequency || 'weekly';
+  const intervalDays = { every_2_days: 2, weekly: 7, biweekly: 14 }[frequency];
+  if (intervalDays) return addDays(startDate, (cycleNumber - 1) * intervalDays);
+  if (frequency === 'monthly' || frequency === 'every_2_months') {
+    return addMonths(startDate, (cycleNumber - 1) * (frequency === 'monthly' ? 1 : 2));
+  }
+  if (frequency === 'custom') {
+    const configuredDays = group.contribution_days || [];
+    let matches = 0;
+    for (let offset = 0; offset < Math.max(3660, cycleNumber * 32); offset++) {
+      const date = addDays(startDate, offset);
+      if (matchesCustomDate(date, configuredDays) && ++matches === cycleNumber) return date;
+    }
+  }
+  throw new Error('The group contribution schedule could not be calculated.');
+}
+
+function getNextContributionDate(group, afterDate) {
+  const startDate = group.start_date || group.cycle_start_date;
+  const frequency = group.contribution_frequency || 'weekly';
+  const intervalDays = { every_2_days: 2, weekly: 7, biweekly: 14 }[frequency];
+  if (intervalDays) return addDays(afterDate, intervalDays);
+  if (frequency === 'monthly' || frequency === 'every_2_months') {
+    const intervalMonths = frequency === 'monthly' ? 1 : 2;
+    const [startYear, startMonth] = startDate.split('-').map(Number);
+    const [afterYear, afterMonth] = afterDate.split('-').map(Number);
+    const elapsedMonths = (afterYear - startYear) * 12 + afterMonth - startMonth;
+    const firstCandidate = Math.max(1, Math.floor(elapsedMonths / intervalMonths));
+    for (let cycleNumber = firstCandidate; cycleNumber < firstCandidate + 3; cycleNumber++) {
+      const candidate = getCycleDate(group, cycleNumber + 1);
+      if (candidate > afterDate) return candidate;
+    }
+  } else if (frequency === 'custom') {
+    for (let offset = 1; offset <= 370; offset++) {
+      const candidate = addDays(afterDate, offset);
+      if (matchesCustomDate(candidate, group.contribution_days || [])) return candidate;
+    }
+  }
+  throw new Error('The next group contribution date could not be calculated.');
+}
+
+function getCycleDailyAmountMinor(group, slot, date) {
+  const amount = Number(slot.amount_per_cycle ?? slot.amount_per_week);
+  const totalMinor = Math.round(amount * 100);
+  if (!Number.isFinite(amount) || amount <= 0 || !Number.isSafeInteger(totalMinor)) {
+    throw new Error('The contribution slot amount is invalid.');
+  }
+  let cycleStart = getCycleDate(group, 1);
+  if (date < cycleStart) return 0;
+  let nextCycleStart = getNextContributionDate(group, cycleStart);
+  let iterations = 0;
+  while (date >= nextCycleStart) {
+    cycleStart = nextCycleStart;
+    nextCycleStart = getNextContributionDate(group, cycleStart);
+    if (++iterations >= 10000) throw new Error('The group contribution schedule exceeds the supported cycle count.');
+  }
+  const cycleDays = (Date.parse(`${nextCycleStart}T00:00:00.000Z`) - Date.parse(`${cycleStart}T00:00:00.000Z`)) / 86400000;
+  const dayIndex = (Date.parse(`${date}T00:00:00.000Z`) - Date.parse(`${cycleStart}T00:00:00.000Z`)) / 86400000;
+  if (!Number.isInteger(cycleDays) || cycleDays < 1 || !Number.isInteger(dayIndex) || dayIndex < 0) {
+    throw new Error('The contribution date does not fall within a valid cycle.');
+  }
+  const baseAmountMinor = Math.floor(totalMinor / cycleDays);
+  return baseAmountMinor + (dayIndex < totalMinor % cycleDays ? 1 : 0);
+}
+
 async function initializeCheckout(request, response, supabase, secretKey) {
   const { memberId, groupId, dates } = request.body || {};
   if (
@@ -184,8 +251,8 @@ async function initializeCheckout(request, response, supabase, secretKey) {
   if (!group || group.status !== 'active') {
     return response.status(404).json({ error: 'This Susu group is not active.' });
   }
-  if (dates.some(date => !isScheduledDate(group, date))) {
-    return response.status(400).json({ error: 'One or more selected dates are not scheduled contribution dates for this group.' });
+  if (dates.some(date => date < getCycleDate(group, 1))) {
+    return response.status(400).json({ error: 'One or more selected dates are before this group contribution schedule starts.' });
   }
 
   const requestedSlotIds = request.body?.slotIds;
@@ -215,18 +282,22 @@ async function initializeCheckout(request, response, supabase, secretKey) {
 
   const { data: existingPayments, error: paymentsError } = await supabase
     .from('daily_payments')
-    .select('slot_id, payment_date')
-    .in('slot_id', slots.map(slot => slot.id))
+    .select('member_id, slot_id, payment_date')
+    .eq('member_id', memberId)
     .eq('group_id', groupId)
     .eq('status', 'paid')
     .in('payment_date', dates);
   if (paymentsError) throw paymentsError;
-  const paidPairs = new Set((existingPayments || []).map(payment => `${payment.slot_id}:${payment.payment_date}`));
+  const paidPairs = new Set((existingPayments || []).flatMap(payment => {
+    const slotId = payment.slot_id || (slots.length === 1 && payment.member_id === memberId ? slots[0].id : null);
+    return slotId ? [`${slotId}:${payment.payment_date}`] : [];
+  }));
   const contributions = slots.flatMap(slot => dates
     .filter(date => !paidPairs.has(`${slot.id}:${date}`))
-    .map(date => ({ slotId: slot.id, date, amountMinor: getCycleAmountMinor(slot) })));
+    .map(date => ({ slotId: slot.id, date, amountMinor: getCycleDailyAmountMinor(group, slot, date) }))
+    .filter(contribution => contribution.amountMinor > 0));
   if (!contributions.length) {
-    return response.status(409).json({ error: 'All selected slot contributions are already paid. Refresh your payment page.' });
+    return response.status(409).json({ error: 'No unpaid daily installments are due for the selected dates. Refresh your payment page.' });
   }
 
   const { data: feeConfig, error: feeConfigError } = await supabase
@@ -254,7 +325,7 @@ async function initializeCheckout(request, response, supabase, secretKey) {
   const email = member.email?.trim() || 'member@susu.platform';
   const metadata = {
     susu_payment: {
-      version: 3,
+      version: 4,
       memberId,
       groupId,
       contributions,
@@ -321,7 +392,7 @@ async function verifyCheckout(request, response, supabase, secretKey, setFailure
   if (!intent || typeof intent !== 'object') {
     mismatchReasons.push('checkout_metadata_missing');
   } else {
-    if (![1, 2, 3].includes(intent.version)) mismatchReasons.push('metadata_version');
+    if (![1, 2, 3, 4].includes(intent.version)) mismatchReasons.push('metadata_version');
     if (typeof intent.memberId !== 'string' || typeof intent.groupId !== 'string') {
       mismatchReasons.push('metadata_member_group');
     }
@@ -363,7 +434,7 @@ async function verifyCheckout(request, response, supabase, secretKey, setFailure
     if (!Number.isSafeInteger(intent.feeMinor) || intent.feeMinor < 0 || !Number.isSafeInteger(intent.totalMinor)) {
       mismatchReasons.push('metadata_amount_fields');
     } else if (
-      [2, 3].includes(intent.version) &&
+      [2, 3, 4].includes(intent.version) &&
       intent.totalMinor !== intent.contributionMinor + intent.feeMinor
     ) {
       mismatchReasons.push('metadata_total');
@@ -394,7 +465,7 @@ async function verifyCheckout(request, response, supabase, secretKey, setFailure
 
   let slotIds;
   let contributions;
-  if ([2, 3].includes(intent.version)) {
+  if ([2, 3, 4].includes(intent.version)) {
     slotIds = intent.slotIds;
     const { data: slots, error: slotsError } = await supabase
       .from('member_slots')
@@ -407,15 +478,35 @@ async function verifyCheckout(request, response, supabase, secretKey, setFailure
     if (!slots || slots.length !== slotIds.length) {
       return response.status(404).json({ error: 'One or more payment slots no longer belong to this member.' });
     }
+    let group = null;
+    if ([3, 4].includes(intent.version)) {
+      const { data: currentGroup, error: groupError } = await supabase
+        .from('susu_groups')
+        .select('id, cycle_start_date, start_date, contribution_frequency, contribution_days')
+        .eq('id', intent.groupId)
+        .maybeSingle();
+      if (groupError) throw groupError;
+      group = currentGroup;
+      if (
+        !group ||
+        intent.contributions.some(contribution => intent.version === 3
+          ? !isScheduledDate(group, contribution.date)
+          : contribution.date < getCycleDate(group, 1))
+      ) {
+        return response.status(422).json({ error: 'The selected contribution dates no longer match this group schedule.' });
+      }
+    }
     const slotsById = new Map(slots.map(slot => [slot.id, slot]));
     contributions = intent.contributions;
     const calculatedContributionMinor = contributions.reduce((total, contribution) => {
       const slot = slotsById.get(contribution.slotId);
       const expectedAmountMinor = !slot
         ? null
-        : intent.version === 3
-          ? getCycleAmountMinor(slot)
-          : getDailyAmountMinor(slot, contribution.date);
+        : intent.version === 4
+          ? getCycleDailyAmountMinor(group, slot, contribution.date)
+          : intent.version === 3
+            ? getCycleAmountMinor(slot)
+            : getDailyAmountMinor(slot, contribution.date);
       if (!slot || expectedAmountMinor !== contribution.amountMinor) {
         return Number.NaN;
       }
@@ -423,17 +514,6 @@ async function verifyCheckout(request, response, supabase, secretKey, setFailure
     }, 0);
     if (calculatedContributionMinor !== intent.contributionMinor) {
       return response.status(422).json({ error: 'The contribution slot amounts changed after checkout was created.' });
-    }
-    if (intent.version === 3) {
-      const { data: group, error: groupError } = await supabase
-        .from('susu_groups')
-        .select('id, cycle_start_date, start_date, contribution_frequency, contribution_days')
-        .eq('id', intent.groupId)
-        .maybeSingle();
-      if (groupError) throw groupError;
-      if (!group || contributions.some(contribution => !isScheduledDate(group, contribution.date))) {
-        return response.status(422).json({ error: 'The selected contribution dates no longer match this group schedule.' });
-      }
     }
   } else {
     const { data: legacySlots, error: legacySlotsError } = await supabase
@@ -459,16 +539,16 @@ async function verifyCheckout(request, response, supabase, secretKey, setFailure
   setFailureStage('existing_payment_lookup');
   const { data: existingPayments, error: existingError } = await supabase
     .from('daily_payments')
-    .select('slot_id, payment_date, paystack_reference, payment_method')
-    .in('slot_id', slotIds)
+    .select('member_id, slot_id, payment_date, paystack_reference, payment_method')
+    .eq('member_id', intent.memberId)
     .eq('group_id', intent.groupId)
     .eq('status', 'paid')
     .in('payment_date', [...new Set(contributions.map(contribution => contribution.date))]);
   if (existingError) throw existingError;
-  const existingByPair = new Map((existingPayments || []).map(payment => [
-    `${payment.slot_id}:${payment.payment_date}`,
-    payment
-  ]));
+  const existingByPair = new Map((existingPayments || []).flatMap(payment => {
+    const slotId = payment.slot_id || (slotIds.length === 1 && payment.member_id === intent.memberId ? slotIds[0] : null);
+    return slotId ? [[`${slotId}:${payment.payment_date}`, payment]] : [];
+  }));
   const retryHasReferenceAnchor = (existingPayments || []).some(payment => payment.paystack_reference === reference);
   if (contributions.some(contribution => {
     const existing = existingByPair.get(`${contribution.slotId}:${contribution.date}`);
