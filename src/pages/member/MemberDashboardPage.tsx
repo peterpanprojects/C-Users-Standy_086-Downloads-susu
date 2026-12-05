@@ -188,7 +188,7 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
       {/* Contribution schedule */}
       <div className="card" style={{ marginTop: '2rem' }}>
         <h3 style={{ fontSize: '1.2rem', marginBottom: '1rem' }}>
-          Contribution Schedule · {getFrequencyLabel(group.contributionFrequency)}
+          Contribution Schedule · {getScheduleDescription(group)}
         </h3>
         <div className="week-grid">
           {currentCycleDates.map((dStr) => {
