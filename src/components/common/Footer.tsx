@@ -55,7 +55,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
         <div className="footer-bottom">
           <p>© {new Date().getFullYear()} Susu Savings Management Platform. All rights reserved.</p>
           <p className="footer-disclaimer">
-            Fund contributions are collected daily Monday through Sunday via Paystack or direct agent cash overrides. Payouts are distributed weekly according to the pre-scheduled rotation calendar.
+            Contributions follow each group&apos;s configured schedule and can be recorded through Paystack or agent-verified cash payments. Payouts follow the group&apos;s rotation calendar.
           </p>
           <nav className="footer-legal-links" aria-label="Legal policies">
             <button onClick={() => onNavigate('/terms-of-service')}>Terms of Service</button>

@@ -28,8 +28,7 @@ interface AgentPaymentConfigPageProps {
 export const AgentPaymentConfigPage: React.FC<AgentPaymentConfigPageProps> = ({ onNavigate }) => {
   const {
     group,
-    members,
-    schedule,
+    memberSlots,
     agentPaymentConfig,
     updateAgentPaymentConfig,
     platformPaymentConfig
@@ -53,12 +52,10 @@ export const AgentPaymentConfigPage: React.FC<AgentPaymentConfigPageProps> = ({ 
     setTimeout(() => setSaved(false), 3500);
   };
 
-  // Compute pool metrics for simulation strictly for this group
-  const groupMembers = group ? members.filter((m) => m.groupId === group.id) : [];
-  const currentWeek = schedule?.find((s) => s.status === 'current') || schedule?.[0];
-  const totalWeeklyPool = ((group?.fixedDailyAmount || 50) * 7) * (groupMembers.length || 1);
-  const agentEarnings = (totalWeeklyPool * (susuForm.agentCommissionPercent || 1.5)) / 100;
-  const netMemberPayout = totalWeeklyPool - agentEarnings;
+  const groupSlots = group ? memberSlots.filter((slot) => slot.groupId === group.id && slot.status !== 'defaulted') : [];
+  const totalCyclePool = groupSlots.reduce((total, slot) => total + slot.amountPerCycle, 0);
+  const agentEarnings = (totalCyclePool * (susuForm.agentCommissionPercent || 1.5)) / 100;
+  const netMemberPayout = totalCyclePool - agentEarnings;
 
   return (
     <div className="payment-config-wrapper">
@@ -283,12 +280,12 @@ export const AgentPaymentConfigPage: React.FC<AgentPaymentConfigPageProps> = ({ 
                   }
                 />
                 <div className="payment-field-help">
-                  Deducted automatically from the weekly rotating pool prior to member disbursement.
+                  Deducted automatically from the scheduled payout pool prior to member disbursement.
                 </div>
               </div>
 
               <div className="payment-form-group">
-                <label className="payment-field-label">Daily Contribution Cutoff</label>
+                <label className="payment-field-label">Contribution Payment Cutoff</label>
                 <input
                   type="time"
                   className="payment-field-input"
@@ -296,7 +293,7 @@ export const AgentPaymentConfigPage: React.FC<AgentPaymentConfigPageProps> = ({ 
                   onChange={(e) => setSusuForm({ ...susuForm, dailyCutoffTime: e.target.value })}
                 />
                 <div className="payment-field-help">
-                  Transactions logged after cutoff count towards the subsequent contribution day.
+                  Transactions logged after cutoff count towards the next scheduled contribution cycle.
                 </div>
               </div>
             </div>
@@ -312,20 +309,20 @@ export const AgentPaymentConfigPage: React.FC<AgentPaymentConfigPageProps> = ({ 
               }}
             >
               <h4 style={{ margin: '0 0 0.5rem 0', color: '#e2e8f0', fontSize: '0.88rem' }}>
-                Weekly Rotation Pool Projection
+                Scheduled Cycle Pool Projection
               </h4>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1.5rem', fontSize: '0.84rem' }}>
                 <div>
-                  <span style={{ color: '#94a3b8' }}>Gross Pool: </span>
-                  <strong style={{ color: '#ffffff' }}>GH₵{totalWeeklyPool.toLocaleString()}</strong>
+                  <span style={{ color: '#94a3b8' }}>Gross Cycle Pool: </span>
+                  <strong style={{ color: '#ffffff' }}>{group?.currency || 'GH₵'}{totalCyclePool.toLocaleString()}</strong>
                 </div>
                 <div>
                   <span style={{ color: '#94a3b8' }}>Agent Commission ({susuForm.agentCommissionPercent}%): </span>
-                  <strong style={{ color: '#f59e0b' }}>GH₵{agentEarnings.toLocaleString()}</strong>
+                  <strong style={{ color: '#f59e0b' }}>{group?.currency || 'GH₵'}{agentEarnings.toLocaleString()}</strong>
                 </div>
                 <div>
                   <span style={{ color: '#94a3b8' }}>Net Payout to Member: </span>
-                  <strong style={{ color: '#34d399' }}>GH₵{netMemberPayout.toLocaleString()}</strong>
+                  <strong style={{ color: '#34d399' }}>{group?.currency || 'GH₵'}{netMemberPayout.toLocaleString()}</strong>
                 </div>
               </div>
             </div>

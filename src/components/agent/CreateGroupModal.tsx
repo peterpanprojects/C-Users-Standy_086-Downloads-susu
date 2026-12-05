@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { X, Layers, Plus, Calendar, Banknote, Sparkles, CheckCircle2, ShieldCheck } from 'lucide-react';
-import { getNearestMonday } from '../../utils/dates';
+import { formatDateStr } from '../../utils/dates';
+import { ContributionFrequency } from '../../types/susu';
+import { getFrequencyIntervalDays, getFrequencyLabel } from '../../utils/cycles';
+
+const frequencyOptions: ContributionFrequency[] = ['every_2_days', 'weekly', 'biweekly', 'monthly', 'every_2_months', 'custom'];
+const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const monthDates = ['1st', '15th', 'Last Day'];
 
 interface CreateGroupModalProps {
   isOpen: boolean;
@@ -13,9 +19,15 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({ isOpen, onCl
   const { createGroup, activeAgentId, agentAccount, addNotification } = useSusu();
 
   const [name, setName] = useState('');
-  const [fixedDailyAmount, setFixedDailyAmount] = useState<number>(20);
+  const [fixedDailyAmount, setFixedDailyAmount] = useState<number>(200);
   const [currency, setCurrency] = useState('GH₵');
-  const [cycleStartDate, setCycleStartDate] = useState(getNearestMonday());
+  const [cycleStartDate, setCycleStartDate] = useState(formatDateStr(new Date()));
+  const [contributionFrequency, setContributionFrequency] = useState<ContributionFrequency>('weekly');
+  const [payoutFollowsSameSchedule, setPayoutFollowsSameSchedule] = useState(true);
+  const [payoutFrequency, setPayoutFrequency] = useState<ContributionFrequency>('weekly');
+  const [contributionDays, setContributionDays] = useState<string[]>(['Monday']);
+  const [payoutDays, setPayoutDays] = useState<string[]>(['Monday']);
+  const [contributionTime, setContributionTime] = useState('08:00');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -36,7 +48,15 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({ isOpen, onCl
     }
 
     if (fixedDailyAmount <= 0) {
-      setErrorMessage('Fixed daily contribution must be greater than 0.');
+      setErrorMessage('Default contribution amount must be greater than 0.');
+      return;
+    }
+    if (contributionFrequency === 'custom' && contributionDays.length === 0) {
+      setErrorMessage('Select at least one custom contribution day or date.');
+      return;
+    }
+    if (!payoutFollowsSameSchedule && payoutFrequency === 'custom' && payoutDays.length === 0) {
+      setErrorMessage('Select at least one custom payout day or date.');
       return;
     }
 
@@ -47,20 +67,34 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({ isOpen, onCl
         Number(fixedDailyAmount),
         cycleStartDate,
         currency,
-        activeAgentId
+        activeAgentId,
+        {
+          contributionFrequency,
+          contributionIntervalDays: getFrequencyIntervalDays(contributionFrequency),
+          contributionDays: contributionFrequency === 'custom' ? contributionDays : [],
+          payoutFrequency: payoutFollowsSameSchedule ? contributionFrequency : payoutFrequency,
+          payoutIntervalDays: getFrequencyIntervalDays(payoutFollowsSameSchedule ? contributionFrequency : payoutFrequency),
+          payoutDays: payoutFollowsSameSchedule ? (contributionFrequency === 'custom' ? contributionDays : []) : (payoutFrequency === 'custom' ? payoutDays : []),
+          contributionTime
+        }
       );
 
       addNotification({
         type: 'info',
         title: 'New Susu Circle Created',
-        description: `Group "${name.trim()}" (${currency}${fixedDailyAmount}/day) is ready. You can now invite members and configure payout dates.`,
+        description: `Group "${name.trim()}" (${currency}${fixedDailyAmount} per contribution cycle) is ready.`,
         time: 'Just now'
       });
 
       setName('');
-      setFixedDailyAmount(20);
+      setFixedDailyAmount(200);
       setCurrency('GH₵');
-      setCycleStartDate(getNearestMonday());
+      setCycleStartDate(formatDateStr(new Date()));
+      setContributionFrequency('weekly');
+      setPayoutFollowsSameSchedule(true);
+      setPayoutFrequency('weekly');
+      setContributionDays(['Monday']);
+      setPayoutDays(['Monday']);
 
       if (onSuccess) {
         onSuccess(newGroup.id);
@@ -188,7 +222,7 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({ isOpen, onCl
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', marginBottom: '1rem' }}>
             <div className="form-group">
               <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.35rem' }}>
-                Daily Contribution *
+                Default Amount Per Contribution *
               </label>
               <div style={{ position: 'relative' }}>
                 <input
@@ -202,7 +236,7 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({ isOpen, onCl
                 />
               </div>
               <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)', marginTop: '0.25rem', display: 'block' }}>
-                Paid Mon–Sun by each member
+                Default amount for each scheduled payment
               </span>
             </div>
 
@@ -224,10 +258,73 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({ isOpen, onCl
             </div>
           </div>
 
+          <div className="form-group" style={{ marginBottom: '1rem' }}>
+            <label className="form-label">How often will members contribute?</label>
+            <select className="form-input" value={contributionFrequency} onChange={(event) => {
+              const next = event.target.value as ContributionFrequency;
+              setContributionFrequency(next);
+              if (payoutFollowsSameSchedule) setPayoutFrequency(next);
+            }}>
+              {frequencyOptions.map((frequency) => <option key={frequency} value={frequency}>{getFrequencyLabel(frequency)}</option>)}
+            </select>
+          </div>
+
+          {contributionFrequency === 'custom' && (
+            <div className="form-group" style={{ padding: '0.85rem', background: 'var(--color-slate-50)', borderRadius: '8px', marginBottom: '1rem' }}>
+              <strong>Pick Contribution Days</strong>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))', gap: '0.4rem', marginTop: '0.65rem' }}>
+                {[...weekdays, ...monthDates].map((day) => (
+                  <label key={day} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}>
+                    <input type="checkbox" checked={contributionDays.includes(day)} onChange={() => setContributionDays((current) => current.includes(day) ? current.filter((item) => item !== day) : [...current, day])} />
+                    {day}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', marginBottom: '1rem', fontSize: '0.9rem' }}>
+            <input type="checkbox" checked={payoutFollowsSameSchedule} onChange={(event) => {
+              setPayoutFollowsSameSchedule(event.target.checked);
+              if (event.target.checked) {
+                setPayoutFrequency(contributionFrequency);
+                setPayoutDays(contributionDays);
+              }
+            }} />
+            Payout follows the same schedule
+          </label>
+
+          {!payoutFollowsSameSchedule && (
+            <>
+              <div className="form-group" style={{ marginBottom: '1rem' }}>
+                <label className="form-label">How often will payouts happen?</label>
+                <select className="form-input" value={payoutFrequency} onChange={(event) => setPayoutFrequency(event.target.value as ContributionFrequency)}>
+                  {frequencyOptions.map((frequency) => <option key={frequency} value={frequency}>{getFrequencyLabel(frequency)}</option>)}
+                </select>
+                <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)', marginTop: '0.25rem', display: 'block' }}>
+                  Each payout pool includes the scheduled contributions since the previous payout date.
+                </span>
+              </div>
+              {payoutFrequency === 'custom' && (
+                <div className="form-group" style={{ padding: '0.85rem', background: 'var(--color-slate-50)', borderRadius: '8px', marginBottom: '1rem' }}>
+                  <strong>Pick Payout Days</strong>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))', gap: '0.4rem', marginTop: '0.65rem' }}>
+                    {[...weekdays, ...monthDates].map((day) => (
+                      <label key={day} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}>
+                        <input type="checkbox" checked={payoutDays.includes(day)} onChange={() => setPayoutDays((current) => current.includes(day) ? current.filter((item) => item !== day) : [...current, day])} />
+                        {day}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
           {/* Cycle Start Date */}
           <div className="form-group" style={{ marginBottom: '1.25rem' }}>
             <label className="form-label" style={{ fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.35rem' }}>
-              Cycle Start Date (Must be a Monday)
+              Start Date
             </label>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <input
@@ -240,8 +337,12 @@ export const CreateGroupModal: React.FC<CreateGroupModalProps> = ({ isOpen, onCl
               />
             </div>
             <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)', marginTop: '0.25rem', display: 'block' }}>
-              Standard Susu runs weekly Monday through Sunday. Defaults to nearest Monday.
+              First date used to calculate this group&apos;s contribution and payout cycles.
             </span>
+          </div>
+          <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+            <label className="form-label">Contribution Time (optional)</label>
+            <input type="time" className="form-input" value={contributionTime} onChange={(event) => setContributionTime(event.target.value)} />
           </div>
 
           {/* Action Buttons */}

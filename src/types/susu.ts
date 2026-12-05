@@ -5,6 +5,17 @@ export type InviteStatus = 'pending' | 'accepted' | 'active' | 'removed';
 export type PayoutWeekStatus = 'paid_out' | 'current' | 'upcoming' | 'overdue';
 
 export type DailyPaymentStatus = 'paid' | 'missed' | 'pending';
+export type ContributionFrequency = 'every_2_days' | 'weekly' | 'biweekly' | 'monthly' | 'every_2_months' | 'custom';
+
+export interface GroupScheduleSettings {
+  contributionFrequency: ContributionFrequency;
+  contributionIntervalDays: number;
+  contributionDays: string[];
+  payoutFrequency: ContributionFrequency;
+  payoutIntervalDays: number;
+  payoutDays: string[];
+  contributionTime?: string;
+}
 
 export type PaymentMethod = 'paystack' | 'cash_override' | 'admin_grant';
 
@@ -26,13 +37,14 @@ export interface SystemLog {
   source: string;
 }
 
-export interface SusuGroup {
+export interface SusuGroup extends GroupScheduleSettings {
   id: string;
   agentId: string;
   name: string;
   fixedDailyAmount: number;
   currency: string; // 'GH₵' | '₦' | '$' | '£'
   cycleStartDate: string; // YYYY-MM-DD (Must be a Monday)
+  startDate: string;
   status: 'active' | 'completed';
   createdAt: string;
   paystackPublicKey?: string;
@@ -189,6 +201,8 @@ export interface MemberSlot {
   memberId: string;
   groupId: string;
   slotName: string;
+  amountPerCycle: number;
+  payoutCycleNumber: number;
   amountPerWeek: number;
   payoutWeek: number;
   status: MemberSlotStatus;
@@ -197,8 +211,10 @@ export interface MemberSlot {
 
 export interface MemberSlotDraft {
   slotName: string;
-  amountPerWeek: number;
-  payoutWeek: number;
+  amountPerCycle: number;
+  payoutCycleNumber: number;
+  amountPerWeek?: number;
+  payoutWeek?: number;
 }
 
 export interface PayoutScheduleWeek {
@@ -208,6 +224,9 @@ export interface PayoutScheduleWeek {
   memberName: string;
   slotId?: string;
   slotName?: string;
+  amountPerCycle?: number;
+  payoutCycleNumber?: number;
+  dueDate?: string;
   amountPerWeek?: number;
   weekNumber: number; // 1 to N
   weekStartDate: string; // Monday (YYYY-MM-DD)

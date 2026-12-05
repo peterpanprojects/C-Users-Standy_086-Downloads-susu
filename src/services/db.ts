@@ -316,7 +316,15 @@ export const DatabaseService = {
 
         const groupsList: SusuGroup[] = (groupsRes.data || []).map((g: any) => ({
           id: g.id, name: g.name, agentId: g.agent_id, fixedDailyAmount: Number(g.fixed_daily_amount),
-          currency: g.currency, cycleStartDate: g.cycle_start_date, status: g.status, createdAt: g.created_at, paystackPublicKey: g.paystack_public_key || ''
+          currency: g.currency, cycleStartDate: g.cycle_start_date, startDate: g.start_date || g.cycle_start_date,
+          contributionFrequency: g.contribution_frequency || 'weekly',
+          contributionIntervalDays: Number(g.contribution_interval_days ?? 7),
+          contributionDays: g.contribution_days || [],
+          payoutFrequency: g.payout_frequency || g.contribution_frequency || 'weekly',
+          payoutIntervalDays: Number(g.payout_interval_days ?? g.contribution_interval_days ?? 7),
+          payoutDays: g.payout_days || g.contribution_days || [],
+          contributionTime: g.contribution_time || undefined,
+          status: g.status, createdAt: g.created_at, paystackPublicKey: g.paystack_public_key || ''
         }));
 
         let platformPaymentConfig: SuperAdminPaymentConfig | null = null;
@@ -405,8 +413,10 @@ export const DatabaseService = {
           memberId: slot.member_id,
           groupId: slot.group_id,
           slotName: slot.slot_name,
-          amountPerWeek: Number(slot.amount_per_week),
-          payoutWeek: Number(slot.payout_week),
+          amountPerCycle: Number(slot.amount_per_cycle ?? slot.amount_per_week),
+          payoutCycleNumber: Number(slot.payout_cycle_number ?? slot.payout_week),
+          amountPerWeek: Number(slot.amount_per_cycle ?? slot.amount_per_week),
+          payoutWeek: Number(slot.payout_cycle_number ?? slot.payout_week),
           status: slot.status,
           createdAt: slot.created_at
         }));
@@ -567,6 +577,14 @@ export const DatabaseService = {
           fixed_daily_amount: g.fixedDailyAmount,
           currency: g.currency,
           cycle_start_date: g.cycleStartDate,
+          start_date: g.startDate || g.cycleStartDate,
+          contribution_frequency: g.contributionFrequency || 'weekly',
+          contribution_interval_days: g.contributionIntervalDays ?? 7,
+          contribution_days: g.contributionDays || [],
+          payout_frequency: g.payoutFrequency || g.contributionFrequency || 'weekly',
+          payout_interval_days: g.payoutIntervalDays ?? g.contributionIntervalDays ?? 7,
+          payout_days: g.payoutDays || g.contributionDays || [],
+          contribution_time: g.contributionTime || null,
           status: g.status,
           paystack_public_key: (g as any).paystackPublicKey || ''
         })), { onConflict: 'id' });
@@ -717,6 +735,14 @@ export const DatabaseService = {
       fixed_daily_amount: newGroup.fixedDailyAmount,
       currency: newGroup.currency,
       cycle_start_date: newGroup.cycleStartDate,
+      start_date: newGroup.startDate || newGroup.cycleStartDate,
+      contribution_frequency: newGroup.contributionFrequency || 'weekly',
+      contribution_interval_days: newGroup.contributionIntervalDays ?? 7,
+      contribution_days: newGroup.contributionDays || [],
+      payout_frequency: newGroup.payoutFrequency || newGroup.contributionFrequency || 'weekly',
+      payout_interval_days: newGroup.payoutIntervalDays ?? newGroup.contributionIntervalDays ?? 7,
+      payout_days: newGroup.payoutDays || newGroup.contributionDays || [],
+      contribution_time: newGroup.contributionTime || null,
       status: newGroup.status,
       paystack_public_key: (newGroup as any).paystackPublicKey || ''
     });
@@ -750,8 +776,10 @@ export const DatabaseService = {
       member_id: memberId,
       group_id: groupId,
       slot_name: slot.slotName.trim(),
-      amount_per_week: slot.amountPerWeek,
-      payout_week: slot.payoutWeek,
+      amount_per_cycle: slot.amountPerCycle,
+      payout_cycle_number: slot.payoutCycleNumber,
+      amount_per_week: slot.amountPerCycle,
+      payout_week: slot.payoutCycleNumber,
       status: 'active'
     }));
     const { data, error } = await supabase.from('member_slots').insert(rows).select('*');
@@ -764,8 +792,10 @@ export const DatabaseService = {
       memberId: slot.member_id,
       groupId: slot.group_id,
       slotName: slot.slot_name,
-      amountPerWeek: Number(slot.amount_per_week),
-      payoutWeek: Number(slot.payout_week),
+      amountPerCycle: Number(slot.amount_per_cycle ?? slot.amount_per_week),
+      payoutCycleNumber: Number(slot.payout_cycle_number ?? slot.payout_week),
+      amountPerWeek: Number(slot.amount_per_cycle ?? slot.amount_per_week),
+      payoutWeek: Number(slot.payout_cycle_number ?? slot.payout_week),
       status: slot.status,
       createdAt: slot.created_at
     }));

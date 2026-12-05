@@ -2,7 +2,9 @@ import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { ArrowLeft, Banknote, Calendar, CheckCircle2, AlertCircle, Clock, Mail, Phone, Award } from 'lucide-react';
 import { ManualPayModal } from '../../components/agent/ManualPayModal';
-import { getWeekDays, getCycleWeekStart } from '../../utils/dates';
+import { formatDateStr } from '../../utils/dates';
+import { getSlotCycleAmount } from '../../utils/rotation';
+import { getFrequencyLabel, getNextCycleDateOnOrAfter } from '../../utils/cycles';
 
 interface MemberDetailPageProps {
   memberId: string;
@@ -33,13 +35,20 @@ export const MemberDetailPage: React.FC<MemberDetailPageProps> = ({ memberId, on
   const personSlots = memberSlots.filter((slot) => slot.memberId === member.id && slot.groupId === member.groupId && slot.status !== 'defaulted');
   const score = getMemberReliability(member.id);
 
-  const currentWeekStart = group ? getCycleWeekStart(group.cycleStartDate) : '';
-  const currentWeekDates = currentWeekStart ? getWeekDays(currentWeekStart) : [];
-  const paidThisWeek = payments
-    .filter((payment) => payment.memberId === member.id && currentWeekDates.includes(payment.paymentDate) && payment.status === 'paid')
-    .reduce((total, payment) => total + payment.amount, 0);
-  const dueThisWeek = personSlots.reduce((total, slot) => total + slot.amountPerWeek, 0);
-  const remainingThisWeek = Math.max(0, dueThisWeek - paidThisWeek);
+  const today = formatDateStr(new Date());
+  const nextContributionDue = group ? getNextCycleDateOnOrAfter(group, today, 'contribution') : undefined;
+  const dueSlots = nextContributionDue
+    ? personSlots.filter((slot) => !payments.some((payment) =>
+      payment.status === 'paid' &&
+      payment.paymentDate === nextContributionDue &&
+      (payment.slotId === slot.id || (!payment.slotId && personSlots.length === 1 && payment.memberId === member.id))
+    ))
+    : [];
+  const dueThisCycle = dueSlots.reduce((total, slot) => total + getSlotCycleAmount(slot), 0);
+  const paidThisCycle = nextContributionDue
+    ? payments.filter((payment) => payment.memberId === member.id && payment.paymentDate === nextContributionDue && payment.status === 'paid').reduce((total, payment) => total + payment.amount, 0)
+    : 0;
+  const remainingThisCycle = Math.max(0, dueThisCycle - paidThisCycle);
 
   return (
     <div className="member-detail-page">
@@ -101,7 +110,7 @@ export const MemberDetailPage: React.FC<MemberDetailPageProps> = ({ memberId, on
         {/* Member Slot Contribution Summary */}
         <div className="card">
           <h3 style={{ fontSize: '1.1rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-            <Calendar color="var(--color-gold-600)" /> Slots &amp; This Week&apos;s Contributions
+            <Calendar color="var(--color-gold-600)" />             Slots &amp; Contribution Schedule
           </h3>
           {personSlots.length ? (
             <div>
@@ -110,16 +119,18 @@ export const MemberDetailPage: React.FC<MemberDetailPageProps> = ({ memberId, on
                   const payout = schedule.find((week) => week.slotId === slot.id);
                   return (
                     <div key={slot.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', padding: '0.65rem 0.75rem', background: 'var(--color-slate-50)', borderRadius: '8px' }}>
-                      <span><strong>{slot.slotName}</strong> · {group.currency}{slot.amountPerWeek.toFixed(2)}/week</span>
-                      <span>Week {slot.payoutWeek}{payout ? ` · ${group.currency}${payout.expectedPoolAmount.toFixed(2)} payout` : ''}</span>
+                      <span><strong>{slot.slotName}</strong> · {group.currency}{slot.amountPerCycle.toFixed(2)}/cycle</span>
+                      <span>Cycle {slot.payoutCycleNumber}{payout ? ` · ${group.currency}${payout.expectedPoolAmount.toFixed(2)} payout on ${payout.dueDate}` : ''}</span>
                     </div>
                   );
                 })}
               </div>
               <div style={{ display: 'grid', gap: '0.4rem', background: 'var(--color-slate-100)', padding: '0.85rem', borderRadius: 'var(--radius-md)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Total Due This Week:</span><strong>{group.currency}{dueThisWeek.toFixed(2)}</strong></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Paid This Week:</span><strong>{group.currency}{paidThisWeek.toFixed(2)}</strong></div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: remainingThisWeek > 0 ? '#b91c1c' : 'var(--color-emerald-800)' }}><span>Remaining:</span><strong>{group.currency}{remainingThisWeek.toFixed(2)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Schedule:</span><strong>{group ? getFrequencyLabel(group.contributionFrequency) : '—'}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Next Contribution Due:</span><strong>{nextContributionDue || 'No upcoming cycle'}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Amount Due This Cycle:</span><strong>{group.currency}{dueThisCycle.toFixed(2)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Paid This Cycle:</span><strong>{group.currency}{paidThisCycle.toFixed(2)}</strong></div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: remainingThisCycle > 0 ? '#b91c1c' : 'var(--color-emerald-800)' }}><span>Remaining:</span><strong>{group.currency}{remainingThisCycle.toFixed(2)}</strong></div>
               </div>
             </div>
           ) : (
@@ -143,7 +154,7 @@ export const MemberDetailPage: React.FC<MemberDetailPageProps> = ({ memberId, on
 
       {/* Member Payment Ledger */}
       <div className="card" style={{ marginTop: '2rem' }}>
-        <h3 style={{ fontSize: '1.2rem', marginBottom: '1rem' }}>Daily Contribution History</h3>
+        <h3 style={{ fontSize: '1.2rem', marginBottom: '1rem' }}>Contribution History</h3>
         <div className="table-responsive">
           <table className="data-table">
             <thead>

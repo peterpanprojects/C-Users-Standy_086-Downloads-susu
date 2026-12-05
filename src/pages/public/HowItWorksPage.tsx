@@ -11,7 +11,7 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
       <div style={{ textAlign: 'center', marginBottom: '3rem' }}>
         <h1 style={{ fontSize: '2.4rem', marginBottom: '0.75rem' }}>How Susu Rotating Savings Works</h1>
         <p style={{ color: 'var(--color-slate-600)', maxWidth: '700px', margin: '0 auto', fontSize: '1.05rem' }}>
-          Understanding the mathematical mechanics, daily payment obligations, and rotation queue calendar behind West Africa's favorite community banking model.
+          Understand each group’s contribution frequency, payout rotation, and transparent payment records.
         </p>
       </div>
 
@@ -20,9 +20,9 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
           <div style={{ background: 'var(--color-slate-100)', width: '54px', height: '54px', borderRadius: 'var(--radius-md)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1rem' }}>
             <Calendar size={28} color="var(--color-emerald-700)" />
           </div>
-          <h3 style={{ fontSize: '1.2rem', marginBottom: '0.5rem' }}>1. Monday to Sunday Daily Contributions</h3>
+          <h3 style={{ fontSize: '1.2rem', marginBottom: '0.5rem' }}>1. Choose a Contribution Schedule</h3>
           <p style={{ fontSize: '0.9rem', color: 'var(--color-slate-600)', lineHeight: '1.6' }}>
-            Each Susu cycle runs strictly on a weekly cadence. The daily payment window opens on Monday 00:00 GMT and closes on Sunday 23:59 GMT. Every member contributes a fixed amount (e.g. GH₵20) each day.
+            Agents set a schedule for each group: every 2 days, weekly, every 2 weeks, monthly, every 2 months, or selected custom weekdays and dates. Members contribute their slot amount on each scheduled date.
           </p>
         </div>
 
@@ -40,9 +40,9 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
           <div style={{ background: 'var(--color-slate-100)', width: '54px', height: '54px', borderRadius: 'var(--radius-md)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '1rem' }}>
             <Shield size={28} color="var(--color-emerald-700)" />
           </div>
-          <h3 style={{ fontSize: '1.2rem', marginBottom: '0.5rem' }}>3. Weekly Pooled Recipient Distribution</h3>
+          <h3 style={{ fontSize: '1.2rem', marginBottom: '0.5rem' }}>3. Cycle-Based Payouts</h3>
           <p style={{ fontSize: '0.9rem', color: 'var(--color-slate-600)', lineHeight: '1.6' }}>
-            At the end of each 7-day week, the total collected pool (daily amount × 7 × N) is transferred to the member scheduled for that week.
+            Each slot is assigned a payout cycle number. On its calculated payout date, the Agent sends the pooled amount to the member and records proof of payment.
           </p>
         </div>
 
@@ -52,7 +52,7 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
           </div>
           <h3 style={{ fontSize: '1.2rem', marginBottom: '0.5rem' }}>4. Locked Rotation & Reliability Ratings</h3>
           <p style={{ fontSize: '0.9rem', color: 'var(--color-slate-600)', lineHeight: '1.6' }}>
-            Once a week starts, its position is locked to guarantee fairness. Member reliability scores track on-time contributions across cycles.
+            Payout cycle numbers are unique within each group. Member reliability scores track on-time contributions across scheduled cycles.
           </p>
         </div>
       </div>
@@ -62,7 +62,7 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
           Ready to start your community savings group?
         </h2>
         <p style={{ color: 'var(--color-slate-200)', maxWidth: '600px', margin: '0 auto 1.5rem' }}>
-          Organize up to 20 members, set daily limits, and manage payout dates with automated reminders.
+          Create a group with its own contribution frequency, start date, and payout schedule.
         </p>
         <button className="btn-gold" style={{ fontSize: '1rem', padding: '0.85rem 2rem' }} onClick={() => onNavigate('/signup')}>
           Create Susu Group Now <ArrowRight size={18} />

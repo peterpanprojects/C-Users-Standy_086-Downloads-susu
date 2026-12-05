@@ -253,7 +253,7 @@ export const AgentLockedPage: React.FC<AgentLockedPageProps> = ({ onNavigate }) 
                 Weekly Rotation Calendar
               </strong>
               <span style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>
-                Cannot schedule or reorder the weekly distribution calendar table.
+                Cannot schedule or reorder the payout cycle calendar.
               </span>
             </div>
           </div>

@@ -73,6 +73,14 @@ CREATE TABLE IF NOT EXISTS susu_groups (
     fixed_daily_amount NUMERIC(12, 2) NOT NULL CHECK (fixed_daily_amount > 0),
     currency VARCHAR(10) NOT NULL DEFAULT 'GH₵',
     cycle_start_date DATE NOT NULL,
+    start_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    contribution_frequency TEXT NOT NULL DEFAULT 'weekly',
+    contribution_interval_days INTEGER NOT NULL DEFAULT 7,
+    contribution_days TEXT[] NOT NULL DEFAULT '{}',
+    payout_frequency TEXT NOT NULL DEFAULT 'weekly',
+    payout_interval_days INTEGER NOT NULL DEFAULT 7,
+    payout_days TEXT[] NOT NULL DEFAULT '{}',
+    contribution_time TIME,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed')),
     paystack_public_key TEXT DEFAULT '',
     paystack_secret_key TEXT DEFAULT '',
@@ -85,6 +93,19 @@ ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS name TEXT NOT NULL DEFAULT '';
 ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS fixed_daily_amount NUMERIC(12, 2) NOT NULL DEFAULT 1;
 ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS currency VARCHAR(10) NOT NULL DEFAULT 'GH₵';
 ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS cycle_start_date DATE NOT NULL DEFAULT CURRENT_DATE;
+ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS start_date DATE;
+ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS contribution_frequency TEXT NOT NULL DEFAULT 'weekly';
+ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS contribution_interval_days INTEGER NOT NULL DEFAULT 7;
+ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS contribution_days TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS payout_frequency TEXT NOT NULL DEFAULT 'weekly';
+ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS payout_interval_days INTEGER NOT NULL DEFAULT 7;
+ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS payout_days TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS contribution_time TIME;
+UPDATE susu_groups
+SET start_date = cycle_start_date::DATE,
+    fixed_daily_amount = fixed_daily_amount * 7
+WHERE start_date IS NULL;
+ALTER TABLE susu_groups ALTER COLUMN start_date SET NOT NULL;
 ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
 ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS paystack_public_key TEXT NOT NULL DEFAULT '';
 ALTER TABLE susu_groups ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();
@@ -141,47 +162,60 @@ CREATE TABLE IF NOT EXISTS member_slots (
     slot_name TEXT NOT NULL CHECK (length(trim(slot_name)) > 0),
     amount_per_week NUMERIC(12, 2) NOT NULL CHECK (amount_per_week > 0),
     payout_week INT NOT NULL CHECK (payout_week > 0),
+    amount_per_cycle NUMERIC(12, 2),
+    payout_cycle_number INT,
     status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paid_out', 'defaulted')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_member_slots_group_name
     ON member_slots(group_id, lower(trim(slot_name)));
+ALTER TABLE member_slots ADD COLUMN IF NOT EXISTS amount_per_cycle NUMERIC(12, 2);
+ALTER TABLE member_slots ADD COLUMN IF NOT EXISTS payout_cycle_number INT;
+UPDATE member_slots SET amount_per_cycle = amount_per_week WHERE amount_per_cycle IS NULL;
+UPDATE member_slots SET payout_cycle_number = payout_week WHERE payout_cycle_number IS NULL;
+ALTER TABLE member_slots ALTER COLUMN amount_per_cycle SET NOT NULL;
+ALTER TABLE member_slots ALTER COLUMN payout_cycle_number SET NOT NULL;
+ALTER TABLE member_slots DROP CONSTRAINT IF EXISTS member_slots_amount_per_cycle_check;
+ALTER TABLE member_slots DROP CONSTRAINT IF EXISTS member_slots_payout_cycle_number_check;
+ALTER TABLE member_slots ADD CONSTRAINT member_slots_amount_per_cycle_check CHECK (amount_per_cycle > 0);
+ALTER TABLE member_slots ADD CONSTRAINT member_slots_payout_cycle_number_check CHECK (payout_cycle_number > 0);
 DROP INDEX IF EXISTS uq_member_slots_person_week;
 DO $$
 DECLARE
   duplicate_slot RECORD;
-  next_free_week INTEGER;
+  next_free_cycle INTEGER;
 BEGIN
   FOR duplicate_slot IN
-    SELECT slot.id, slot.group_id, slot.payout_week
+    SELECT slot.id, slot.group_id, slot.payout_cycle_number
     FROM member_slots slot
     WHERE EXISTS (
       SELECT 1
       FROM member_slots earlier
       WHERE earlier.group_id = slot.group_id
-        AND earlier.payout_week = slot.payout_week
+        AND earlier.payout_cycle_number = slot.payout_cycle_number
         AND (earlier.created_at, earlier.id) < (slot.created_at, slot.id)
     )
-    ORDER BY slot.group_id, slot.payout_week, slot.created_at, slot.id
+    ORDER BY slot.group_id, slot.payout_cycle_number, slot.created_at, slot.id
   LOOP
-    next_free_week := duplicate_slot.payout_week + 1;
+    next_free_cycle := duplicate_slot.payout_cycle_number + 1;
     WHILE EXISTS (
       SELECT 1
       FROM member_slots occupied
       WHERE occupied.group_id = duplicate_slot.group_id
-        AND occupied.payout_week = next_free_week
+        AND occupied.payout_cycle_number = next_free_cycle
         AND occupied.id <> duplicate_slot.id
     ) LOOP
-      next_free_week := next_free_week + 1;
+      next_free_cycle := next_free_cycle + 1;
     END LOOP;
 
     UPDATE member_slots
-    SET payout_week = next_free_week
+    SET payout_cycle_number = next_free_cycle
     WHERE id = duplicate_slot.id;
   END LOOP;
 END $$;
-CREATE UNIQUE INDEX IF NOT EXISTS uq_member_slots_group_week
-    ON member_slots(group_id, payout_week);
+DROP INDEX IF EXISTS uq_member_slots_group_week;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_member_slots_group_cycle
+    ON member_slots(group_id, payout_cycle_number);
 CREATE INDEX IF NOT EXISTS idx_member_slots_group_id ON member_slots(group_id);
 CREATE INDEX IF NOT EXISTS idx_member_slots_member_id ON member_slots(member_id);
 

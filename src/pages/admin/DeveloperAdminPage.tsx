@@ -27,6 +27,8 @@ import { DeleteMemberModal } from '../../components/admin/DeleteMemberModal';
 import { KycDossierModal } from '../../components/admin/KycDossierModal';
 import { InviteMemberModal } from '../../components/agent/InviteMemberModal';
 import { GroupMember, AgentAccount } from '../../types/susu';
+import { getFrequencyLabel } from '../../utils/cycles';
+import { getGroupDefaultCycleAmount, getSlotCycleAmount } from '../../utils/rotation';
 
 interface DeveloperAdminPageProps {
   initialTab?: 'overview' | 'agents' | 'groups' | 'users' | 'vault' | 'payments';
@@ -540,7 +542,7 @@ const renderDocumentPreview = (label: string, src?: string) => {
                 {displayCurrency} {totalPayoutPool.toLocaleString()}
               </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-600)' }}>
-                Across {members.length} weekly payout cycles
+                Across {members.length} payout cycles
               </div>
             </div>
 
@@ -652,7 +654,7 @@ const renderDocumentPreview = (label: string, src?: string) => {
                   </tr>
                   <tr style={{ borderBottom: '1px solid #eee' }}>
                     <td style={{ padding: '0.5rem 0', fontWeight: 600 }}>Daily Susu Rotation Integrity</td>
-                    <td style={{ textAlign: 'right', color: '#16a34a' }}>Deterministic Weekly Pool Settlement</td>
+                    <td style={{ textAlign: 'right', color: '#16a34a' }}>Deterministic Cycle Pool Settlement</td>
                   </tr>
                   <tr>
                     <td style={{ padding: '0.5rem 0', fontWeight: 600 }}>Data Storage Policy</td>
@@ -1070,7 +1072,7 @@ const renderDocumentPreview = (label: string, src?: string) => {
                                         fontWeight: 600
                                       }}
                                     >
-                                      {g.name} ({g.currency}{g.fixedDailyAmount}/d)
+                                      {g.name} ({getFrequencyLabel(g.contributionFrequency)})
                                     </span>
                                   ))}
                                 </div>
@@ -1251,7 +1253,7 @@ const renderDocumentPreview = (label: string, src?: string) => {
                   <th>Group ID</th>
                   <th>Name</th>
                   <th>Assigned Agent</th>
-                  <th>Daily Amount</th>
+                  <th>Default Amount / Cycle</th>
                   <th>Currency</th>
                   <th>Cycle Start</th>
                   <th>Members</th>
@@ -1282,7 +1284,8 @@ const renderDocumentPreview = (label: string, src?: string) => {
                       : 'Unassigned';
                     const groupMembers = members.filter(m => m.groupId === grp.id);
                     const groupSlots = memberSlots.filter((slot) => slot.groupId === grp.id && slot.status !== 'defaulted');
-                    const weeklySlotTotal = groupSlots.reduce((total, slot) => total + slot.amountPerWeek, 0);
+                    const cycleSlotTotal = groupSlots.reduce((total, slot) => total + getSlotCycleAmount(slot), 0);
+                    const defaultCycleAmount = getGroupDefaultCycleAmount(grp, groupSlots);
 
                     return (
                       <tr key={grp.id}>
@@ -1294,10 +1297,10 @@ const renderDocumentPreview = (label: string, src?: string) => {
                             <div style={{ fontSize: '0.72rem', color: '#666' }}>{assignedAgent.email}</div>
                           )}
                         </td>
-                        <td>{grp.fixedDailyAmount}</td>
+                        <td>{defaultCycleAmount}</td>
                         <td><span className="status-pill active">{grp.currency}</span></td>
-                        <td>{grp.cycleStartDate}</td>
-                        <td>{groupMembers.length} Members · {groupSlots.length} Slots<div style={{ fontSize: '0.75rem', color: '#666' }}>{grp.currency}{weeklySlotTotal.toFixed(2)} per week</div></td>
+                        <td>{getFrequencyLabel(grp.contributionFrequency)}<div style={{ fontSize: '0.75rem', color: '#666' }}>Starts {grp.startDate}</div></td>
+                        <td>{groupMembers.length} Members · {groupSlots.length} Slots<div style={{ fontSize: '0.75rem', color: '#666' }}>{grp.currency}{cycleSlotTotal.toFixed(2)} per cycle</div></td>
                         <td style={{ fontFamily: 'monospace', fontSize: '0.75rem' }}>{grp.paystackPublicKey || '—'}</td>
                         <td>
                           <span className={`status-pill ${grp.status}`}>{grp.status}</span>
@@ -1306,7 +1309,7 @@ const renderDocumentPreview = (label: string, src?: string) => {
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
                             <button
                               onClick={() => {
-                                const newAmt = prompt('Enter new fixed daily amount:', String(grp.fixedDailyAmount));
+                                const newAmt = prompt('Enter the default contribution amount per cycle:', String(defaultCycleAmount));
                                 if (newAmt && !isNaN(Number(newAmt))) {
                                   updateGroupSettings({ fixedDailyAmount: Number(newAmt) }, grp.id);
                                 }
@@ -1314,7 +1317,7 @@ const renderDocumentPreview = (label: string, src?: string) => {
                               className="btn-secondary"
                               style={{ padding: '0.25rem 0.55rem', fontSize: '0.75rem' }}
                             >
-                              Override Daily Fee
+                              Override Cycle Amount
                             </button>
                             <button
                               onClick={() => {
@@ -1683,7 +1686,7 @@ const renderDocumentPreview = (label: string, src?: string) => {
                       <td>
                         <div style={{ fontWeight: 600 }}>{mem.name}</div>
                         <div style={{ fontSize: '0.75rem', color: '#666' }}>
-                          {memberSlots.filter((slot) => slot.memberId === mem.id && slot.status !== 'defaulted').map((slot) => `${slot.slotName} (Week ${slot.payoutWeek})`).join(' · ') || 'No slots'}
+                          {memberSlots.filter((slot) => slot.memberId === mem.id && slot.status !== 'defaulted').map((slot) => `${slot.slotName} (Cycle ${slot.payoutCycleNumber})`).join(' · ') || 'No slots'}
                         </div>
                       </td>
                       <td>{mem.email}</td>

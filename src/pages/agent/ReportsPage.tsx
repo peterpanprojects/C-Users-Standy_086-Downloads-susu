@@ -1,9 +1,11 @@
 import React from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { Download, BarChart3, Award, Users, CheckCircle2 } from 'lucide-react';
+import { getFrequencyLabel } from '../../utils/cycles';
+import { getSlotCycleAmount } from '../../utils/rotation';
 
 export const ReportsPage: React.FC = () => {
-  const { group, members, payments, schedule, getMemberReliability, myGroups, activeGroupId, setActiveGroupId } = useSusu();
+  const { group, members, memberSlots, payments, getMemberReliability, myGroups, activeGroupId, setActiveGroupId } = useSusu();
 
   if (!group) {
     return (
@@ -22,17 +24,19 @@ export const ReportsPage: React.FC = () => {
   const groupMembers = members.filter((m) => m.groupId === group.id);
   const groupPayments = payments.filter((p) => p.groupId === group.id);
 
-  const totalExpectedCycle = group.fixedDailyAmount * 7 * groupMembers.length * schedule.length;
   const totalPaidCycle = groupPayments.filter((p) => p.status === 'paid').reduce((acc, p) => acc + p.amount, 0);
 
   const handleExportCSV = () => {
-    let csv = 'Member Name,Rotation Position,Reliability Score,Total Paid,Total Expected,Status\n';
+    let csv = 'Member Name,Rotation Position,Reliability Score,Total Paid,Expected Per Cycle,Status\n';
     groupMembers.forEach((mem) => {
       const score = getMemberReliability(mem.id);
       const memPaid = groupPayments
         .filter((p) => p.memberId === mem.id && p.status === 'paid')
         .reduce((acc, p) => acc + p.amount, 0);
-      csv += `"${mem.name}",${mem.positionInRotation},${score}%,${memPaid},${group.fixedDailyAmount * 7 * schedule.length},"${mem.inviteStatus}"\n`;
+      const expectedPerCycle = memberSlots
+        .filter((slot) => slot.memberId === mem.id && slot.status !== 'defaulted')
+        .reduce((total, slot) => total + getSlotCycleAmount(slot), 0);
+      csv += `"${mem.name}",${mem.positionInRotation},${score}%,${memPaid},${expectedPerCycle},"${mem.inviteStatus}"\n`;
     });
 
     const blob = new Blob([csv], { type: 'text/csv' });
@@ -73,7 +77,7 @@ export const ReportsPage: React.FC = () => {
                 >
                   {myGroups.map(g => (
                     <option key={g.id} value={g.id}>
-                      {g.name} ({g.currency}{g.fixedDailyAmount}/d)
+                      {g.name} ({getFrequencyLabel(g.contributionFrequency)})
                     </option>
                   ))}
                 </select>
@@ -82,7 +86,7 @@ export const ReportsPage: React.FC = () => {
           </div>
           <h1 style={{ fontSize: '2rem' }}>Financial Reports & Analytics</h1>
           <p style={{ color: 'var(--color-slate-600)', fontSize: '0.9rem' }}>
-            Showing performance metrics for <strong>{group.name}</strong> ({group.currency}{group.fixedDailyAmount}/day).
+            Showing performance metrics for <strong>{group.name}</strong> ({getFrequencyLabel(group.contributionFrequency)} contributions).
           </p>
         </div>
 
@@ -123,7 +127,7 @@ export const ReportsPage: React.FC = () => {
                 <th>Member Name</th>
                 <th>Rotation Position</th>
                 <th>Reliability Score ($R\%$)</th>
-                <th>Days Paid</th>
+                <th>Cycles Paid</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -138,7 +142,7 @@ export const ReportsPage: React.FC = () => {
                 groupMembers.map((mem) => {
                   const score = getMemberReliability(mem.id);
                   const memPayments = groupPayments.filter((p) => p.memberId === mem.id);
-                  const paidCount = memPayments.filter((p) => p.status === 'paid').length;
+                  const paidCount = new Set(memPayments.filter((p) => p.status === 'paid').map((payment) => payment.paymentDate)).size;
 
                   return (
                     <tr key={mem.id}>
@@ -149,7 +153,7 @@ export const ReportsPage: React.FC = () => {
                           {score}%
                         </strong>
                       </td>
-                      <td>{paidCount} days paid</td>
+                      <td>{paidCount} cycles paid</td>
                       <td><span className="status-pill active">{mem.inviteStatus}</span></td>
                     </tr>
                   );

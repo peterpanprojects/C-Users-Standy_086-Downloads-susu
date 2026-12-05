@@ -1,7 +1,6 @@
 import React from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { Banknote, CheckCircle2 } from 'lucide-react';
-import { getWeekDateRangeFormatted } from '../../utils/dates';
 
 export const RotationCalendarPage: React.FC = () => {
   const { schedule, group, myGroups, activeGroupId, setActiveGroupId, markSlotPaidOut } = useSusu();
@@ -35,9 +34,9 @@ export const RotationCalendarPage: React.FC = () => {
               </select>
             </div>
           )}
-          <h1 style={{ fontSize: '2rem', margin: '0.5rem 0 0.35rem' }}>Weekly Slot Payouts</h1>
+          <h1 style={{ fontSize: '2rem', margin: '0.5rem 0 0.35rem' }}>Payout Schedule</h1>
           <p style={{ color: 'var(--color-slate-600)', fontSize: '0.9rem', margin: 0 }}>
-            Each slot is a separate payout. Different members may share the same week; paying one slot does not mark another paid.
+            Each slot has a unique payout cycle. Paying one slot does not mark another paid.
           </p>
         </div>
       </div>
@@ -51,10 +50,10 @@ export const RotationCalendarPage: React.FC = () => {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Week</th>
-                <th>Date Range</th>
+                <th>Cycle</th>
+                <th>Due Date</th>
                 <th>Slot (Real Person)</th>
-                <th>Weekly Contribution</th>
+                <th>Contribution / Cycle</th>
                 <th>Expected Payout</th>
                 <th>Status</th>
                 <th style={{ textAlign: 'right' }}>Action</th>
@@ -65,22 +64,23 @@ export const RotationCalendarPage: React.FC = () => {
                 <tr><td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--color-slate-500)' }}>No payout slots configured yet.</td></tr>
               ) : schedule.map((slot) => (
                 <tr key={slot.id} style={{ backgroundColor: slot.status === 'current' ? 'var(--color-gold-100)' : undefined }}>
-                  <td><strong>Week {slot.weekNumber}</strong></td>
+                  <td><strong>Cycle {slot.payoutCycleNumber}</strong></td>
                   <td>
-                    <strong>{getWeekDateRangeFormatted(slot.weekStartDate)}</strong>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)' }}>{slot.weekStartDate} to {slot.weekEndDate}</div>
+                    <strong>{slot.dueDate}</strong>
                   </td>
-                  <td><strong>{slot.slotId ? `${slot.slotName} (${slot.memberName})` : 'Available Week'}</strong></td>
-                  <td>{slot.slotId ? `${group.currency}${(slot.amountPerWeek || 0).toFixed(2)}` : '—'}</td>
+                  <td><strong>{slot.slotId ? `${slot.slotName} (${slot.memberName})` : 'Available Cycle'}</strong></td>
+                  <td>{slot.slotId ? `${group.currency}${(slot.amountPerCycle || 0).toFixed(2)}` : '—'}</td>
                   <td><strong>{slot.slotId ? `${group.currency}${slot.expectedPoolAmount.toFixed(2)}` : '—'}</strong></td>
                   <td><span className={`status-pill ${slot.status}`}>{slot.status.replace('_', ' ')}</span></td>
                   <td style={{ textAlign: 'right' }}>
-                    {slot.slotId && slot.status !== 'paid_out' && (slot.status === 'current' || slot.status === 'overdue') ? (
+                    {slot.slotId && slot.expectedPoolAmount > 0 && slot.status !== 'paid_out' && (slot.status === 'current' || slot.status === 'overdue') ? (
                       <button className="btn-gold" onClick={() => void handleManualPayout(slot.slotId!, slot.slotName || 'Slot', slot.memberName, slot.expectedPoolAmount)}>
                         <Banknote size={15} /> Mark Paid Out
                       </button>
                     ) : slot.slotId && slot.status === 'paid_out' ? (
                       <span style={{ color: 'var(--color-emerald-700)', fontWeight: 700 }}><CheckCircle2 size={14} /> Paid</span>
+                    ) : slot.slotId && slot.expectedPoolAmount === 0 ? (
+                      <span style={{ color: 'var(--color-slate-400)' }}>No contributions in interval</span>
                     ) : <span style={{ color: 'var(--color-slate-400)' }}>Not assigned</span>}
                   </td>
                 </tr>

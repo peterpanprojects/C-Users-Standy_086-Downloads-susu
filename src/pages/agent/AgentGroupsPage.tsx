@@ -15,6 +15,8 @@ import {
   Sparkles
 } from 'lucide-react';
 import { CreateGroupModal } from '../../components/agent/CreateGroupModal';
+import { getFrequencyLabel } from '../../utils/cycles';
+import { getGroupDefaultCycleAmount, getSlotCycleAmount } from '../../utils/rotation';
 
 interface AgentGroupsPageProps {
   onNavigate: (path: string) => void;
@@ -27,6 +29,7 @@ export const AgentGroupsPage: React.FC<AgentGroupsPageProps> = ({ onNavigate }) 
     activeGroupId,
     setActiveGroupId,
     members,
+    memberSlots,
     deleteGroup,
     agentAccount
   } = useSusu();
@@ -95,7 +98,7 @@ export const AgentGroupsPage: React.FC<AgentGroupsPageProps> = ({ onNavigate }) 
             My Susu Groups &amp; Savings Circles
           </h1>
           <p style={{ color: 'var(--color-slate-600)', fontSize: '0.92rem', margin: 0 }}>
-            Create and organize multiple rotating savings circles. Each group has its own independent members, calendar, and daily contribution amounts.
+            Create and organize multiple rotating savings circles. Each group has its own members, contribution frequency, and payout schedule.
           </p>
         </div>
 
@@ -207,7 +210,9 @@ export const AgentGroupsPage: React.FC<AgentGroupsPageProps> = ({ onNavigate }) 
           {filteredGroups.map((grp) => {
             const isActive = grp.id === activeGroupId;
             const groupMembers = members.filter((m) => m.groupId === grp.id);
-            const weeklyPot = groupMembers.length * grp.fixedDailyAmount * 7;
+            const groupSlots = memberSlots.filter((slot) => slot.groupId === grp.id && slot.status !== 'defaulted');
+            const cyclePot = groupSlots.reduce((total, slot) => total + getSlotCycleAmount(slot), 0);
+            const defaultCycleAmount = getGroupDefaultCycleAmount(grp, groupSlots);
 
             return (
               <div
@@ -291,11 +296,11 @@ export const AgentGroupsPage: React.FC<AgentGroupsPageProps> = ({ onNavigate }) 
                 >
                   <div>
                     <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)', textTransform: 'uppercase', fontWeight: 700 }}>
-                      Daily Fee
+                      Amount per Cycle
                     </span>
                     <div style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--color-emerald-900)' }}>
-                      {grp.currency}{grp.fixedDailyAmount}
-                      <span style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--color-slate-600)' }}>/day</span>
+                      {grp.currency}{defaultCycleAmount}
+                      <span style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--color-slate-600)' }}>/cycle</span>
                     </div>
                   </div>
 
@@ -311,19 +316,19 @@ export const AgentGroupsPage: React.FC<AgentGroupsPageProps> = ({ onNavigate }) 
 
                   <div>
                     <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)', textTransform: 'uppercase', fontWeight: 700 }}>
-                      Cycle Start
+                      Contribution Schedule
                     </span>
                     <div style={{ fontWeight: 600, fontSize: '0.85rem', color: 'var(--color-slate-700)' }}>
-                      {grp.cycleStartDate}
+                      {getFrequencyLabel(grp.contributionFrequency)} · Starts {grp.startDate}
                     </div>
                   </div>
 
                   <div>
                     <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)', textTransform: 'uppercase', fontWeight: 700 }}>
-                      Weekly Pot
+                      Expected Cycle Pool
                     </span>
                     <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--color-gold-700)' }}>
-                      {grp.currency}{weeklyPot.toLocaleString()}
+                      {grp.currency}{cyclePot.toLocaleString()}
                     </div>
                   </div>
                 </div>

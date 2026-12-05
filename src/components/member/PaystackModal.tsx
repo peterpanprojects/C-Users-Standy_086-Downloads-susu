@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { X, Lock, ArrowRight, ShieldCheck, Smartphone, CreditCard } from 'lucide-react';
 import { calculatePlatformFee } from '../../utils/paymentFees';
-import { getSlotDailyAmount } from '../../utils/rotation';
+import { getSlotCycleAmount } from '../../utils/rotation';
+import { getScheduleDescription } from '../../utils/cycles';
 import { DatabaseService } from '../../services/db';
 
 interface PaystackModalProps {
@@ -20,8 +21,12 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({ isOpen, onClose, s
   const daysCount = selectedDates.length || 1;
   const memberSlotList = memberSlots.filter((slot) => slot.memberId === memberId && slot.groupId === group?.id && slot.status !== 'defaulted');
   const dueContributions = memberSlotList.flatMap((slot) => selectedDates
-    .filter((date) => !payments.some((payment) => payment.slotId === slot.id && payment.paymentDate === date && payment.status === 'paid'))
-    .map((date) => getSlotDailyAmount(slot, date)));
+    .filter((date) => !payments.some((payment) =>
+      payment.paymentDate === date &&
+      payment.status === 'paid' &&
+      (payment.slotId === slot.id || (!payment.slotId && memberSlotList.length === 1 && payment.memberId === memberId))
+    ))
+    .map(() => getSlotCycleAmount(slot)));
   const totalAmount = dueContributions.reduce((total, amount) => total + amount, 0);
   const feePercent = platformPaymentConfig.globalPlatformFeePercent ?? 2;
   const platformFee = calculatePlatformFee(totalAmount, feePercent);
@@ -72,7 +77,7 @@ export const PaystackModal: React.FC<PaystackModalProps> = ({ isOpen, onClose, s
             )}
             {isFrozen && <div style={{ background: '#fee2e2', color: '#991b1b', padding: '0.75rem', borderRadius: '8px', fontSize: '0.8rem', marginBottom: '1rem', fontWeight: 600 }}>Platform Notice: Master emergency payout freeze is active.</div>}
             <div style={{ background: 'var(--color-slate-50)', border: '1px solid var(--color-slate-200)', borderRadius: 'var(--radius-md)', padding: '1rem', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div><span style={{ fontSize: '0.8rem', color: 'var(--color-slate-600)', display: 'block' }}>Unpaid slot contributions for {daysCount} {daysCount === 1? 'day' : 'days'}</span><span style={{ fontSize: '0.75rem', color: 'var(--color-emerald-700)', fontWeight: 600 }}>{selectedDates.join(', ')}</span></div>
+              <div><span style={{ fontSize: '0.8rem', color: 'var(--color-slate-600)', display: 'block' }}>Unpaid slot contributions for {daysCount} {daysCount === 1? 'cycle' : 'cycles'}</span><span style={{ fontSize: '0.75rem', color: 'var(--color-emerald-700)', fontWeight: 600 }}>{selectedDates.join(', ')} · {getScheduleDescription(group!)}</span></div>
               <div style={{ textAlign: 'right' }}><span style={{ fontSize: '0.75rem', color: 'var(--color-slate-600)', display: 'block' }}>Contribution</span><span style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--color-emerald-950)' }}>{group?.currency}{totalAmount.toFixed(2)}</span></div>
             </div>
             <div style={{ border: '1px solid var(--color-slate-200)', borderRadius: 'var(--radius-md)', padding: '0.85rem 1rem', marginBottom: '1.25rem', fontSize: '0.85rem' }}>

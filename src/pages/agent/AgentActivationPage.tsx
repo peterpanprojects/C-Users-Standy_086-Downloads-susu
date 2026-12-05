@@ -93,7 +93,7 @@ export const AgentActivationPage: React.FC<AgentActivationPageProps> = ({ onNavi
           </div>
           <h1 style={{ fontSize: '2.1rem', marginBottom: '0.4rem' }}>Agent Operating License & Service Activation</h1>
           <p style={{ color: 'var(--color-slate-600)', fontSize: '0.92rem', maxWidth: '520px', margin: '0 auto' }}>
-            Pay your official service activation fee to unlock full agent privileges, invite members with unique codes, and deploy automated weekly rotation calendars.
+            Pay your official service activation fee to unlock full agent privileges, invite members with unique codes, and manage group-specific contribution and payout schedules.
           </p>
         </div>
 

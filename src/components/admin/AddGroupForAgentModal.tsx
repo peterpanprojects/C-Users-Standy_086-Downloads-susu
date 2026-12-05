@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { X, Layers, Plus, Calendar, DollarSign, UserCheck } from 'lucide-react';
-import { getNearestMonday } from '../../utils/dates';
-import { AgentAccount } from '../../types/susu';
+import { formatDateStr } from '../../utils/dates';
+import { AgentAccount, ContributionFrequency } from '../../types/susu';
+import { getFrequencyIntervalDays, getFrequencyLabel } from '../../utils/cycles';
+
+const frequencyOptions: ContributionFrequency[] = ['every_2_days', 'weekly', 'biweekly', 'monthly', 'every_2_months', 'custom'];
+const scheduleDays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday', '1st', '15th', 'Last Day'];
 
 interface AddGroupForAgentModalProps {
   isOpen: boolean;
@@ -18,7 +22,13 @@ export const AddGroupForAgentModal: React.FC<AddGroupForAgentModalProps> = ({ is
   const [groupName, setGroupName] = useState('');
   const [dailyAmount, setDailyAmount] = useState<number>(50);
   const [currency, setCurrency] = useState<string>('GH₵');
-  const [startDate, setStartDate] = useState<string>(getNearestMonday());
+  const [startDate, setStartDate] = useState<string>(formatDateStr(new Date()));
+  const [contributionFrequency, setContributionFrequency] = useState<ContributionFrequency>('weekly');
+  const [payoutFollowsSameSchedule, setPayoutFollowsSameSchedule] = useState(true);
+  const [payoutFrequency, setPayoutFrequency] = useState<ContributionFrequency>('weekly');
+  const [contributionDays, setContributionDays] = useState<string[]>(['Monday']);
+  const [payoutDays, setPayoutDays] = useState<string[]>(['Monday']);
+  const [contributionTime, setContributionTime] = useState('08:00');
 
   if (!isOpen) return null;
 
@@ -34,11 +44,29 @@ export const AddGroupForAgentModal: React.FC<AddGroupForAgentModalProps> = ({ is
       return;
     }
     if (dailyAmount <= 0) {
-      alert('Fixed daily amount must be greater than 0.');
+      alert('Default contribution amount must be greater than 0.');
+      return;
+    }
+    if (contributionFrequency === 'custom' && contributionDays.length === 0) {
+      alert('Select at least one custom contribution day or date.');
+      return;
+    }
+    if (!payoutFollowsSameSchedule && payoutFrequency === 'custom' && payoutDays.length === 0) {
+      alert('Select at least one custom payout day or date.');
       return;
     }
 
-    createGroup(groupName.trim(), Number(dailyAmount), startDate, currency, targetAgent.id);
+    createGroup(groupName.trim(), Number(dailyAmount), startDate, currency, targetAgent.id, {
+      contributionFrequency,
+      contributionIntervalDays: getFrequencyIntervalDays(contributionFrequency),
+      contributionDays: contributionFrequency === 'custom' ? contributionDays : [],
+      payoutFrequency: payoutFollowsSameSchedule ? contributionFrequency : payoutFrequency,
+      payoutIntervalDays: getFrequencyIntervalDays(payoutFollowsSameSchedule ? contributionFrequency : payoutFrequency),
+      payoutDays: payoutFollowsSameSchedule
+        ? (contributionFrequency === 'custom' ? contributionDays : [])
+        : (payoutFrequency === 'custom' ? payoutDays : []),
+      contributionTime
+    });
     setGroupName('');
     setDailyAmount(50);
     onClose();
@@ -122,7 +150,7 @@ export const AddGroupForAgentModal: React.FC<AddGroupForAgentModalProps> = ({ is
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
             <div className="form-group">
               <label style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-slate-700)', display: 'block', marginBottom: '0.35rem' }}>
-                Fixed Daily Amount *
+                Default Amount Per Contribution Cycle *
               </label>
               <input
                 type="number"
@@ -152,9 +180,76 @@ export const AddGroupForAgentModal: React.FC<AddGroupForAgentModalProps> = ({ is
             </div>
           </div>
 
+          <div className="form-group" style={{ marginBottom: '1rem' }}>
+            <label style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-slate-700)', display: 'block', marginBottom: '0.35rem' }}>
+              How often will members contribute?
+            </label>
+            <select className="input-field" value={contributionFrequency} onChange={(event) => {
+              const next = event.target.value as ContributionFrequency;
+              setContributionFrequency(next);
+              if (payoutFollowsSameSchedule) setPayoutFrequency(next);
+            }}>
+              {frequencyOptions.map((frequency) => <option key={frequency} value={frequency}>{getFrequencyLabel(frequency)}</option>)}
+            </select>
+          </div>
+
+          {contributionFrequency === 'custom' && (
+            <div className="form-group" style={{ padding: '0.85rem', background: 'var(--color-slate-50)', borderRadius: '8px', marginBottom: '1rem' }}>
+              <strong>Pick Contribution Days</strong>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))', gap: '0.4rem', marginTop: '0.65rem' }}>
+                {scheduleDays.map((day) => (
+                  <label key={day} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}>
+                    <input type="checkbox" checked={contributionDays.includes(day)} onChange={() => setContributionDays((current) => current.includes(day) ? current.filter((item) => item !== day) : [...current, day])} />
+                    {day}
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', marginBottom: '1rem', fontSize: '0.9rem' }}>
+            <input type="checkbox" checked={payoutFollowsSameSchedule} onChange={(event) => {
+              setPayoutFollowsSameSchedule(event.target.checked);
+              if (event.target.checked) {
+                setPayoutFrequency(contributionFrequency);
+                setPayoutDays(contributionDays);
+              }
+            }} />
+            Payout follows the same schedule
+          </label>
+
+          {!payoutFollowsSameSchedule && (
+            <>
+              <div className="form-group" style={{ marginBottom: '1rem' }}>
+                <label style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-slate-700)', display: 'block', marginBottom: '0.35rem' }}>
+                  How often will payouts happen?
+                </label>
+                <select className="input-field" value={payoutFrequency} onChange={(event) => setPayoutFrequency(event.target.value as ContributionFrequency)}>
+                  {frequencyOptions.map((frequency) => <option key={frequency} value={frequency}>{getFrequencyLabel(frequency)}</option>)}
+                </select>
+                <span style={{ fontSize: '0.72rem', color: 'var(--color-slate-500)', marginTop: '0.25rem', display: 'block' }}>
+                  Each payout pool includes the scheduled contributions since the previous payout date.
+                </span>
+              </div>
+              {payoutFrequency === 'custom' && (
+                <div className="form-group" style={{ padding: '0.85rem', background: 'var(--color-slate-50)', borderRadius: '8px', marginBottom: '1rem' }}>
+                  <strong>Pick Payout Days</strong>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))', gap: '0.4rem', marginTop: '0.65rem' }}>
+                    {scheduleDays.map((day) => (
+                      <label key={day} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.85rem' }}>
+                        <input type="checkbox" checked={payoutDays.includes(day)} onChange={() => setPayoutDays((current) => current.includes(day) ? current.filter((item) => item !== day) : [...current, day])} />
+                        {day}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
           <div className="form-group" style={{ marginBottom: '1.5rem' }}>
             <label style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-slate-700)', display: 'block', marginBottom: '0.35rem' }}>
-              Cycle Start Date (Monday)
+              Start Date
             </label>
             <input
               type="date"
@@ -164,8 +259,13 @@ export const AddGroupForAgentModal: React.FC<AddGroupForAgentModalProps> = ({ is
               required
             />
             <span style={{ fontSize: '0.74rem', color: 'var(--color-slate-500)', marginTop: '0.25rem', display: 'block' }}>
-              Susu cycles run weekly from Monday through Sunday.
+              The start date anchors this group&apos;s contribution and payout cycle dates.
             </span>
+          </div>
+
+          <div className="form-group" style={{ marginBottom: '1.5rem' }}>
+            <label style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-slate-700)', display: 'block', marginBottom: '0.35rem' }}>Contribution Time (optional)</label>
+            <input type="time" className="input-field" value={contributionTime} onChange={(event) => setContributionTime(event.target.value)} />
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', paddingTop: '0.5rem', borderTop: '1px solid var(--color-slate-200)' }}>

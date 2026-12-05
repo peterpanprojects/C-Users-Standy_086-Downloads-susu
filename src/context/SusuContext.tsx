@@ -7,6 +7,7 @@ import {
   DailyPayment,
   FeedPost,
   GroupMember,
+  GroupScheduleSettings,
   LiveSupportConfig,
   MemberSlot,
   MemberSlotDraft,
@@ -19,9 +20,10 @@ import {
 } from '../types/susu';
 
 import { formatDateStr, getNearestMonday } from '../utils/dates';
-import { generateSlotPayoutSchedule, getSlotDailyAmount, reorderRotationQueue, shuffleFutureRotation } from '../utils/rotation';
+import { generateSlotPayoutSchedule, getSlotCycleAmount, reorderRotationQueue, shuffleFutureRotation } from '../utils/rotation';
 import { generatePaystackReference } from '../utils/paystack';
 import { DatabaseService, mapAgentAccount, supabase } from '../services/db';
+import { getNextCycleDateOnOrAfter, isCycleDue } from '../utils/cycles';
 
 // --- FIX 1: Define AgentMessage here ---
 export interface AgentMessage {
@@ -70,7 +72,7 @@ export interface SusuContextType {
   platformPaymentConfig: SuperAdminPaymentConfig;
   platformSettings: PlatformSettings;
   setRole: (role: UserRole, memberId?: string) => void;
-  createGroup: (name: string, fixedDailyAmount: number, cycleStartDate?: string, currency?: string, agentId?: string) => SusuGroup;
+  createGroup: (name: string, fixedDailyAmount: number, cycleStartDate?: string, currency?: string, agentId?: string, scheduleSettings?: Partial<GroupScheduleSettings>) => SusuGroup;
   updateGroupSettings: (settings: Partial<SusuGroup>, groupId?: string) => void;
   updateAgentPaymentConfig: (config: Partial<AgentPaymentConfig>) => void;
   updateAgentPaymentConfigForAgent: (agentId: string, config: Partial<AgentPaymentConfig>) => void;
@@ -100,7 +102,7 @@ export interface SusuContextType {
   resetDemoData: () => void;
   resetSystemData: () => void;
   getMemberReliability: (memberId: string) => number;
-  selectRotationSlot: (memberId: string, targetWeekNumber: number, roleOverride?: UserRole) => { success: boolean; message: string };
+  selectRotationSlot: (memberId: string, targetCycleNumber: number, roleOverride?: UserRole) => { success: boolean; message: string };
   liveSupportConfig: LiveSupportConfig;
   updateLiveSupportConfig: (config: Partial<LiveSupportConfig>) => void;
   notifications: AppNotification[];
@@ -572,6 +574,13 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     fixedDailyAmount: 50,
     currency: 'GH₵',
     cycleStartDate: getNearestMonday(),
+    startDate: getNearestMonday(),
+    contributionFrequency: 'weekly',
+    contributionIntervalDays: 7,
+    contributionDays: [],
+    payoutFrequency: 'weekly',
+    payoutIntervalDays: 7,
+    payoutDays: [],
     status: 'active',
     createdAt: formatDateStr(new Date()),
     paystackPublicKey: ''
@@ -698,7 +707,7 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!group) { setSchedule([]); return; }
     const groupMembers = members.filter((member) => member.groupId === group.id);
     const groupSlots = memberSlots.filter((slot) => slot.groupId === group.id);
-    setSchedule(generateSlotPayoutSchedule(group.id, group.cycleStartDate, groupSlots, groupMembers));
+    setSchedule(generateSlotPayoutSchedule(group.id, group, groupSlots, groupMembers));
   }, [group, members, memberSlots]);
 
   const [isDbLoaded, setIsDbLoaded] = useState(false);
@@ -812,7 +821,7 @@ const stateToSave = {
     setCurrentAgentIdState('');
   };
 
-  const createGroup = (name: string, fixedDailyAmount: number, cycleStartDate?: string, currency?: string, agentId?: string): SusuGroup => {
+  const createGroup = (name: string, fixedDailyAmount: number, cycleStartDate?: string, currency?: string, agentId?: string, scheduleSettings: Partial<GroupScheduleSettings> = {}): SusuGroup => {
     const currentAgentId = activeAgentId || '';
     const assignedAgentId = agentId || (currentUserRole === 'agent'? currentAgentId : (agentAccount?.id || agents[0]?.id || ''));
     const newGroup: SusuGroup = {
@@ -822,6 +831,14 @@ const stateToSave = {
       fixedDailyAmount,
       currency: currency || 'GH₵',
       cycleStartDate: cycleStartDate || getNearestMonday(),
+      startDate: cycleStartDate || getNearestMonday(),
+      contributionFrequency: scheduleSettings.contributionFrequency || 'weekly',
+      contributionIntervalDays: scheduleSettings.contributionIntervalDays ?? 7,
+      contributionDays: scheduleSettings.contributionDays || [],
+      payoutFrequency: scheduleSettings.payoutFrequency || scheduleSettings.contributionFrequency || 'weekly',
+      payoutIntervalDays: scheduleSettings.payoutIntervalDays ?? scheduleSettings.contributionIntervalDays ?? 7,
+      payoutDays: scheduleSettings.payoutDays || scheduleSettings.contributionDays || [],
+      contributionTime: scheduleSettings.contributionTime,
       status: 'active',
       createdAt: formatDateStr(new Date()),
       paystackPublicKey: ''
@@ -1081,23 +1098,20 @@ const inviteMember = async (name: string, email: string, phone: string, slots: M
     if (groupSlots.some((existing) => existing.slotName.trim().toLocaleLowerCase() === normalizedName)) {
       throw new Error(`The slot name "${slot.slotName.trim()}" is already used in this group.`);
     }
-    if (!Number.isFinite(slot.amountPerWeek) || slot.amountPerWeek <= 0) {
-      throw new Error('Every slot amount must be greater than zero.');
+    const amountPerCycle = slot.amountPerCycle ?? slot.amountPerWeek;
+    const payoutCycleNumber = slot.payoutCycleNumber ?? slot.payoutWeek;
+    if (!Number.isFinite(amountPerCycle) || amountPerCycle <= 0) {
+      throw new Error('Every slot amount per cycle must be greater than zero.');
     }
-    if (!Number.isInteger(slot.payoutWeek) || slot.payoutWeek < 1) {
-      throw new Error('Every payout week must be a positive whole number.');
+    if (!Number.isInteger(payoutCycleNumber) || payoutCycleNumber < 1) {
+      throw new Error('Every payout cycle must be a positive whole number.');
     }
-    if (payoutWeeks.has(slot.payoutWeek) || groupSlots.some((existing) => existing.payoutWeek === slot.payoutWeek)) {
-      throw new Error(`Payout week ${slot.payoutWeek} is already assigned in this group. Choose another week.`);
+    if (payoutWeeks.has(payoutCycleNumber) || groupSlots.some((existing) => existing.payoutCycleNumber === payoutCycleNumber)) {
+      throw new Error(`Payout cycle ${payoutCycleNumber} is already assigned in this group. Choose another cycle.`);
     }
-    payoutWeeks.add(slot.payoutWeek);
+    payoutWeeks.add(payoutCycleNumber);
     slotNames.add(normalizedName);
   }
-  const personWeeklyAmount = Math.round(slots[0].amountPerWeek * 100);
-  if (slots.some((slot) => Math.round(slot.amountPerWeek * 100) !== personWeeklyAmount)) {
-    throw new Error('All slots for the same person must use the same weekly amount.');
-  }
-
   const { supabase } = await import('../services/db');
   if (!supabase) throw new Error('DB not ready');
 
@@ -1300,6 +1314,9 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
 
   const markCashPayment = async (memberId: string, dateStr: string, slotIds: string[]) => {
     if (!group || !slotIds.length) throw new Error('Select at least one slot for this payment.');
+    if (!isCycleDue(group, dateStr, 'contribution')) {
+      throw new Error('This date is not a scheduled contribution date for the selected group.');
+    }
     const memberSlotsForPayment = memberSlots.filter(
       (slot) => slot.memberId === memberId && slot.groupId === group.id && slotIds.includes(slot.id) && slot.status !== 'defaulted'
     );
@@ -1320,7 +1337,7 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
         memberId,
         slotId: slot.id,
         paymentDate: dateStr,
-        amount: getSlotDailyAmount(slot, dateStr),
+        amount: getSlotCycleAmount(slot),
         status: 'paid' as const,
         paymentMethod: 'cash_override' as const,
         paidAt
@@ -1350,7 +1367,11 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
    const remindMember = async (memberId: string) => {
     const mem = members.find(m => m.id === memberId);
     if (!mem || !group) return;
-    const text = `Hi ${mem.name}, Agent reminded you: Please pay your ${group.currency}${group.fixedDailyAmount} today.`;
+    const memberCycleAmount = memberSlots
+      .filter((slot) => slot.memberId === memberId && slot.groupId === group.id && slot.status !== 'defaulted')
+      .reduce((total, slot) => total + getSlotCycleAmount(slot), 0);
+    const dueDate = getNextCycleDateOnOrAfter(group, formatDateStr(new Date()), 'contribution');
+    const text = `Hi ${mem.name}, please make your next scheduled contribution of ${group.currency}${memberCycleAmount.toFixed(2)} by ${dueDate}.`;
     try {
       const { supabase } = await import('../services/db');
       if (supabase) {
@@ -1413,6 +1434,9 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
 
   const processPayment = async (memberId: string, dates: string[], method: PaymentMethod, paystackRef?: string, feePaid = 0) => {
     if (!group || dates.length === 0) throw new Error('Payment could not be saved because its group or payment dates are missing.');
+    if (dates.some((date) => !isCycleDue(group, date, 'contribution'))) {
+      throw new Error('One or more payment dates are not scheduled contribution dates for this group.');
+    }
     const ref = paystackRef || generatePaystackReference();
     const paidTimestamp = new Date().toISOString();
     const platformFee = method === 'paystack' ? feePaid : 0;
@@ -1431,7 +1455,7 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
           memberId,
           slotId: slot.id,
           paymentDate: date,
-          amount: getSlotDailyAmount(slot, date),
+          amount: getSlotCycleAmount(slot),
           platformFee: 0,
           status: 'paid' as const,
           paymentMethod: method,
@@ -1487,7 +1511,7 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
     });
   };
 
-  const selectRotationSlot = (memberId: string, targetWeekNumber: number, roleOverride?: UserRole) => {
+  const selectRotationSlot = (memberId: string, targetCycleNumber: number, roleOverride?: UserRole) => {
     const member = members.find(m => m.id === memberId);
     if (!member) return { success: false, message: 'Member not found' };
     const effectiveRole = roleOverride || currentUserRole;
@@ -1496,20 +1520,20 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
     if (isMemberRole && isSlotLocked) {
       return { success: false, message: 'Your rotation slot is permanently locked. Contact your Agent.' };
     }
-    const currentWeekIdx = schedule.findIndex(s => s.status === 'current');
-    const safeCurrentWeekNumber = currentWeekIdx >= 0? currentWeekIdx + 1 : 1;
-    if (targetWeekNumber <= safeCurrentWeekNumber && currentWeekIdx >= 0) {
-      return { success: false, message: `Week #${targetWeekNumber} is active or completed.` };
+    const currentCycleIdx = schedule.findIndex(s => s.status === 'current');
+    const safeCurrentCycleNumber = currentCycleIdx >= 0? currentCycleIdx + 1 : 1;
+    if (targetCycleNumber <= safeCurrentCycleNumber && currentCycleIdx >= 0) {
+      return { success: false, message: `Cycle #${targetCycleNumber} is active or completed.` };
     }
     setMembers(prevMembers => {
-      const occupant = prevMembers.find(m => m.groupId === member.groupId && m.positionInRotation === targetWeekNumber && m.id!== memberId);
+      const occupant = prevMembers.find(m => m.groupId === member.groupId && m.positionInRotation === targetCycleNumber && m.id!== memberId);
       return prevMembers.map(m => {
-        if (m.id === memberId) return {...m, positionInRotation: targetWeekNumber, slotLocked: true };
+        if (m.id === memberId) return {...m, positionInRotation: targetCycleNumber, slotLocked: true };
         if (occupant && m.id === occupant.id) return {...m, positionInRotation: member.positionInRotation };
         return m;
       });
     });
-    return { success: true, message: `Successfully locked in Week #${targetWeekNumber}.` };
+    return { success: true, message: `Successfully locked in Cycle #${targetCycleNumber}.` };
   };
 
   const addFeedPost = (title: string, body: string, visibility: 'public' | 'group') => {

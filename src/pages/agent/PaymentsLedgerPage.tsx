@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { Filter, CreditCard, Banknote, Search, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
 import { ManualPayModal } from '../../components/agent/ManualPayModal';
+import { getFrequencyLabel } from '../../utils/cycles';
 
 export const PaymentsLedgerPage: React.FC = () => {
   const { payments, members, memberSlots, group, myGroups, activeGroupId, setActiveGroupId } = useSusu();
@@ -59,7 +60,7 @@ export const PaymentsLedgerPage: React.FC = () => {
                 >
                   {myGroups.map(g => (
                     <option key={g.id} value={g.id}>
-                      {g.name} ({g.currency}{g.fixedDailyAmount}/d)
+                      {g.name} ({getFrequencyLabel(g.contributionFrequency)})
                     </option>
                   ))}
                 </select>
@@ -68,7 +69,7 @@ export const PaymentsLedgerPage: React.FC = () => {
           </div>
           <h1 style={{ fontSize: '2rem' }}>All Payments Audit Ledger</h1>
           <p style={{ color: 'var(--color-slate-600)', fontSize: '0.9rem' }}>
-            Showing records for <strong>{group.name}</strong> ({group.currency}{group.fixedDailyAmount}/day).
+            Showing records for <strong>{group.name}</strong> ({getFrequencyLabel(group.contributionFrequency)} contributions).
           </p>
         </div>
 

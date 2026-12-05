@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { ShieldCheck, CheckCircle2, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { supabase } from '../../services/db';
+import { getFrequencyLabel } from '../../utils/cycles';
 
 interface InviteAcceptPageProps {
   token: string;
@@ -143,10 +144,11 @@ useEffect(() => {
             </div>
 
             <div style={{ background: 'var(--color-emerald-50)', border: '1px solid var(--color-emerald-200)', borderRadius: 'var(--radius-md)', padding: '1rem', marginBottom: '1.5rem', fontSize: '0.85rem', color: 'var(--color-emerald-950)' }}>
-              <div style={{ marginBottom: '0.5rem' }}>Your agent assigned these payout slots:</div>
+              <div style={{ marginBottom: '0.5rem' }}>Your agent assigned these contribution and payout slots:</div>
               {invitedSlots.map((slot) => (
-                <div key={slot.id}><strong>{slot.slotName}</strong> · {group?.currency}{slot.amountPerWeek.toFixed(2)}/week · Payout week {slot.payoutWeek}</div>
+                <div key={slot.id}><strong>{slot.slotName}</strong> · {group?.currency}{slot.amountPerCycle.toFixed(2)}/cycle · Payout cycle {slot.payoutCycleNumber}</div>
               ))}
+              {group && <small>{getFrequencyLabel(group.contributionFrequency)} contributions</small>}
             </div>
 
             <form onSubmit={handleAccept}>

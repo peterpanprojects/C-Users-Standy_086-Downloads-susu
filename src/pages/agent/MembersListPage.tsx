@@ -8,7 +8,8 @@ import { EditMemberProfileModal } from '../../components/admin/EditMemberProfile
 import { DeleteMemberModal } from '../../components/admin/DeleteMemberModal';
 import { GroupMember } from '../../types/susu';
 import { formatDateStr } from '../../utils/dates';
-import { getSlotDailyAmount } from '../../utils/rotation';
+import { getSlotCycleAmount } from '../../utils/rotation';
+import { getFrequencyLabel, getNextCycleDateOnOrAfter, isCycleDue } from '../../utils/cycles';
 
 interface MembersListPageProps {
   onNavigate: (path: string) => void;
@@ -42,6 +43,7 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
 
   const todayStr = formatDateStr(new Date());
+  const nextContributionDate = getNextCycleDateOnOrAfter(group, todayStr, 'contribution');
 
   const agentGroupsList = myGroups;
 
@@ -113,7 +115,7 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
                 >
                   {agentGroupsList.map(g => (
                     <option key={g.id} value={g.id}>
-                      {g.name} ({g.currency}{g.fixedDailyAmount}/d)
+                      {g.name} ({getFrequencyLabel(g.contributionFrequency)})
                     </option>
                   ))}
                 </select>
@@ -122,7 +124,7 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
           </div>
           <h1 style={{ fontSize: '2rem', margin: '0 0 0.35rem 0' }}>Invited Member Records &amp; Unique Codes</h1>
           <p style={{ color: 'var(--color-slate-600)', fontSize: '0.9rem', margin: 0 }}>
-            Showing {displayMembers.length} members for <strong>{group?.name || 'Active Circle'}</strong> ({group?.currency || 'GH₵'}{group?.fixedDailyAmount || 20}/day).
+            Showing {displayMembers.length} members for <strong>{group.name}</strong> ({getFrequencyLabel(group.contributionFrequency)} contributions).
           </p>
         </div>
 
@@ -174,7 +176,7 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
                 <th>Rotation #</th>
                 <th>Member Details</th>
                 <th>Unique Login Code</th>
-                <th>Today's Payment</th>
+                <th>Next Contribution</th>
                 <th>Reliability Score</th>
                 <th>Invite Status</th>
                 <th style={{ textAlign: 'right' }}>Agent Actions</th>
@@ -191,12 +193,14 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
                 displayMembers.map((mem) => {
                   const score = getMemberReliability(mem.id);
                   const personSlots = memberSlots.filter((slot) => slot.memberId === mem.id && slot.status !== 'defaulted');
-                  // Check today's payment
-                  const todayPaidAmount = payments
-                    .filter((payment) => payment.memberId === mem.id && payment.paymentDate === todayStr && payment.status === 'paid')
-                    .reduce((total, payment) => total + payment.amount, 0);
-                  const todayDueAmount = personSlots.reduce((total, slot) => total + getSlotDailyAmount(slot, todayStr), 0);
-                  const isPaidToday = todayDueAmount > 0 && todayPaidAmount + 0.001 >= todayDueAmount;
+                  const isScheduledDate = isCycleDue(group, nextContributionDate, 'contribution');
+                  const dueSlots = personSlots.filter((slot) => !payments.some((payment) =>
+                    payment.status === 'paid' &&
+                    payment.paymentDate === nextContributionDate &&
+                    (payment.slotId === slot.id || (!payment.slotId && personSlots.length === 1 && payment.memberId === mem.id))
+                  ));
+                  const nextDueAmount = isScheduledDate ? dueSlots.reduce((total, slot) => total + getSlotCycleAmount(slot), 0) : 0;
+                  const isPaidNextCycle = isScheduledDate && personSlots.length > 0 && nextDueAmount === 0;
 
                   return (
                     <tr key={mem.id}>
@@ -244,9 +248,9 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
                             </div>
                             <div style={{ marginTop: '0.45rem', fontSize: '0.75rem', color: 'var(--color-slate-600)' }}>
                               <strong>{personSlots.length} slot{personSlots.length === 1 ? '' : 's'}</strong>
-                              {' · '}Total weekly: <strong>{group.currency}{personSlots.reduce((total, slot) => total + slot.amountPerWeek, 0).toFixed(2)}</strong>
+                              {' · '}Total per cycle: <strong>{group.currency}{personSlots.reduce((total, slot) => total + getSlotCycleAmount(slot), 0).toFixed(2)}</strong>
                               {personSlots.map((slot) => (
-                                <div key={slot.id} style={{ marginLeft: '0.35rem' }}>↳ {slot.slotName} - Week {slot.payoutWeek}</div>
+                                <div key={slot.id} style={{ marginLeft: '0.35rem' }}>↳ {slot.slotName} - Cycle {slot.payoutCycleNumber}</div>
                               ))}
                             </div>
                           </div>
@@ -282,9 +286,9 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
                         </div>
                       </td>
 
-                      {/* Today's Payment Status */}
+                      {/* Next Contribution Status */}
                       <td>
-                        {isPaidToday ? (
+                        {isPaidNextCycle ? (
                           <span
                             style={{
                               display: 'inline-flex',
@@ -298,7 +302,7 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
                               fontWeight: 700
                             }}
                           >
-                            <CheckCircle2 size={12} /> Paid Today
+                            <CheckCircle2 size={12} /> Paid
                           </span>
                         ) : (
                           <span
@@ -314,7 +318,7 @@ export const MembersListPage: React.FC<MembersListPageProps> = ({ onNavigate }) 
                               fontWeight: 700
                             }}
                           >
-                            <AlertCircle size={12} /> Pending Today
+                            <AlertCircle size={12} /> {group.currency}{nextDueAmount.toFixed(2)} · {nextContributionDate}
                           </span>
                         )}
                       </td>

@@ -11,6 +11,7 @@ import {
   ExternalLink,
   CheckCheck
 } from 'lucide-react';
+import { getFrequencyLabel } from '../../utils/cycles';
 
 interface ChatMessage {
   id: string;
@@ -21,7 +22,7 @@ interface ChatMessage {
 
 const QUICK_QUESTIONS = [
   'How do rotation slots work?',
-  'How do I pay my daily contribution?',
+  'How do I pay my scheduled contribution?',
   'Where is my invite token?',
   'How do I become a licensed agent?'
 ];
@@ -62,11 +63,11 @@ export const LiveChatWidget: React.FC = () => {
     const q = query.toLowerCase();
 
     if (q.includes('slot') || q.includes('rotation') || q.includes('payout')) {
-      return `🎉 In Susu Savings Vault, rotation slots represent your designated payout week! You can view and claim available open slots directly in your Member Portal under "Rotation Slots". The schedule dynamically updates as members pick their weeks.`;
+      return `🎉 In Susu Savings Vault, each slot has a designated payout cycle and expected date. You can view the group rotation schedule in your Member Portal under "Payout".`;
     }
 
     if (q.includes('pay') || q.includes('daily') || q.includes('deposit') || q.includes('contribution')) {
-      return `💳 Daily contributions are fixed at ${group?.currency || 'GH₵'}${group?.fixedDailyAmount || 20}/day. You can pay securely online via Paystack (Mobile Money or Debit Card) or via Cash payment verified by your Agent Organizer.`;
+      return `💳 Contributions follow your group's ${group ? getFrequencyLabel(group.contributionFrequency).toLowerCase() : 'configured'} schedule. Each slot's amount is due on scheduled dates. Pay via Paystack or ask your Agent to record an in-person cash payment.`;
     }
 
     if (q.includes('invite') || q.includes('token') || q.includes('code') || q.includes('join')) {

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { Calendar, CheckCircle2 } from 'lucide-react';
-import { getWeekDateRangeFormatted } from '../../utils/dates';
 
 export const MemberPayoutPage: React.FC = () => {
   const { activeMemberId, members, schedule, group } = useSusu();
@@ -57,9 +56,9 @@ export const MemberPayoutPage: React.FC = () => {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Payout Week</th>
+                <th>Payout Cycle</th>
                 <th>Slot (Member)</th>
-                <th>Weekly Contribution</th>
+                <th>Contribution / Cycle</th>
                 <th>Expected Payout</th>
                 <th>Status</th>
               </tr>
@@ -74,9 +73,9 @@ export const MemberPayoutPage: React.FC = () => {
               ) : visibleSlots.map((slot) => (
                 <tr key={slot.id}>
                   <td>
-                    <strong>Week {slot.weekNumber}</strong>
+                    <strong>Cycle {slot.payoutCycleNumber}</strong>
                     <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>
-                      {getWeekDateRangeFormatted(slot.weekStartDate)}
+                      Due {slot.dueDate}
                     </div>
                   </td>
                   <td>
@@ -84,7 +83,7 @@ export const MemberPayoutPage: React.FC = () => {
                     <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>{slot.memberName}</div>
                     {slot.memberId === currentMember.id && <span style={{ color: 'var(--color-emerald-700)', fontSize: '0.75rem', fontWeight: 700 }}><CheckCircle2 size={12} /> Your slot</span>}
                   </td>
-                  <td>{group.currency}{(slot.amountPerWeek || 0).toFixed(2)} / week</td>
+                  <td>{group.currency}{(slot.amountPerCycle || 0).toFixed(2)} / cycle</td>
                   <td><strong>{group.currency}{slot.expectedPoolAmount.toFixed(2)}</strong></td>
                   <td><span className={`status-pill ${slot.status}`}>{slot.status.replace('_', ' ')}</span></td>
                 </tr>

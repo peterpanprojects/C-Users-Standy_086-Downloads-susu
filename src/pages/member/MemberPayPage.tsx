@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
-import { getWeekDays, formatShortDate, getDayOfWeekShort, getCycleWeekStart, getCycleWeekNumber } from '../../utils/dates';
+import { formatShortDate, getDayOfWeekShort, formatDateStr } from '../../utils/dates';
 import { CheckCircle2, ArrowRight } from 'lucide-react';
 import { PaystackModal } from '../../components/member/PaystackModal';
-import { getSlotDailyAmount } from '../../utils/rotation';
+import { getSlotCycleAmount } from '../../utils/rotation';
+import { getFrequencyLabel, getNextCycleDate, getNextCycleDateOnOrAfter } from '../../utils/cycles';
 
 export const MemberPayPage: React.FC = () => {
   const { activeMemberId, members, memberSlots, group, payments } = useSusu();
@@ -25,18 +26,20 @@ export const MemberPayPage: React.FC = () => {
     );
   }
 
-  const activeMonday = getCycleWeekStart(group.cycleStartDate);
-  const currentWeekNumber = getCycleWeekNumber(group.cycleStartDate);
-  const currentWeekDays = getWeekDays(activeMonday);
   const personSlots = memberSlots.filter((slot) => slot.memberId === currentMember.id && slot.groupId === group.id && slot.status !== 'defaulted');
 
-  const getDayDue = (date: string) => personSlots.reduce((total, slot) => total + getSlotDailyAmount(slot, date), 0);
-  const getDayPaid = (date: string) => payments
-    .filter((payment) => payment.memberId === currentMember.id && payment.paymentDate === date && payment.status === 'paid')
-    .reduce((total, payment) => total + payment.amount, 0);
-
-  const todayStr = new Date().toISOString().split('T')[0];
-
+  const todayStr = formatDateStr(new Date());
+  const scheduledDates = [getNextCycleDateOnOrAfter(group, todayStr, 'contribution')];
+  while (scheduledDates.length < 7) {
+    scheduledDates.push(getNextCycleDate(group, scheduledDates[scheduledDates.length - 1], 'contribution'));
+  }
+  const getDayDue = (date: string) => personSlots
+    .filter((slot) => !payments.some((payment) =>
+      payment.status === 'paid' &&
+      payment.paymentDate === date &&
+      (payment.slotId === slot.id || (!payment.slotId && personSlots.length === 1 && payment.memberId === currentMember.id))
+    ))
+    .reduce((total, slot) => total + getSlotCycleAmount(slot), 0);
   const handleSelectDay = (dStr: string) => {
     if (selectedDates.includes(dStr)) {
       setSelectedDates(selectedDates.filter((d) => d !== dStr));
@@ -53,37 +56,33 @@ export const MemberPayPage: React.FC = () => {
     setPayModalOpen(true);
   };
 
-  const handleSelectFullWeek = () => {
-    const unpaid = currentWeekDays.filter((dStr) => {
-      return getDayPaid(dStr) + 0.001 < getDayDue(dStr);
-    });
-    setSelectedDates(unpaid);
+  const handleSelectAllDue = () => {
+    setSelectedDates(scheduledDates.filter((date) => getDayDue(date) > 0));
   };
 
-  const totalAmountToPay = selectedDates.reduce((total, date) => total + Math.max(0, getDayDue(date) - getDayPaid(date)), 0);
+  const totalAmountToPay = selectedDates.reduce((total, date) => total + getDayDue(date), 0);
 
   return (
     <div style={{ maxWidth: '640px', margin: '0 auto' }}>
       <div style={{ marginBottom: '1.5rem' }}>
-        <h1 style={{ fontSize: '2rem' }}>Pay Daily Contribution</h1>
+        <h1 style={{ fontSize: '2rem' }}>Pay Contribution</h1>
         <p style={{ color: 'var(--color-slate-600)', fontSize: '0.9rem' }}>
-          Select individual days or pay the full remaining week via Paystack online checkout.
+          Contributions follow this group&apos;s {getFrequencyLabel(group.contributionFrequency).toLowerCase()} schedule. Each slot&apos;s amount is due on each scheduled date.
         </p>
       </div>
 
       <div className="card" style={{ marginBottom: '1.5rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-          <h3 style={{ fontSize: '1.15rem' }}>Select Days to Pay (Week #{currentWeekNumber})</h3>
-          <button className="btn-outline" style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }} onClick={handleSelectFullWeek}>
-            Select Full Remaining Week
+          <h3 style={{ fontSize: '1.15rem' }}>Select Contribution Cycles</h3>
+          <button className="btn-outline" style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }} onClick={handleSelectAllDue}>
+            Select All Due
           </button>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginBottom: '1.5rem' }}>
-          {currentWeekDays.map((dStr) => {
+          {scheduledDates.map((dStr) => {
             const amountDue = getDayDue(dStr);
-            const amountPaid = getDayPaid(dStr);
-            const isPaid = amountDue > 0 && amountPaid + 0.001 >= amountDue;
+            const isPaid = personSlots.length > 0 && amountDue === 0;
             const isSelected = selectedDates.includes(dStr);
 
             return (
@@ -114,7 +113,7 @@ export const MemberPayPage: React.FC = () => {
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                   <span style={{ fontWeight: 700, color: 'var(--color-emerald-800)' }}>
-                    {group.currency}{Math.max(0, amountDue - amountPaid).toFixed(2)}
+                    {group.currency}{Math.max(0, amountDue).toFixed(2)}
                   </span>
                   {isPaid ? (
                     <span className="status-pill paid"><CheckCircle2 size={12} /> Paid</span>
@@ -134,7 +133,7 @@ export const MemberPayPage: React.FC = () => {
 
         <div style={{ background: 'var(--color-slate-100)', padding: '1rem', borderRadius: 'var(--radius-md)', marginBottom: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <span style={{ fontSize: '0.8rem', color: 'var(--color-slate-600)' }}>Selected ({selectedDates.length} days):</span>
+            <span style={{ fontSize: '0.8rem', color: 'var(--color-slate-600)' }}>Selected ({selectedDates.length} cycles):</span>
             <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--color-emerald-950)' }}>
               {group.currency}{totalAmountToPay.toFixed(2)}
             </div>

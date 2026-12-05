@@ -56,23 +56,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
   const faqs = [
     {
       q: 'What is ROSCA scheme?',
-      a: 'ROSCA (Rotating Savings and Credit Association) is a community savings tradition. A fixed group of members contributes a set amount daily (Monday through Sunday). Each Sunday night, one scheduled member receives the entire lump-sum pooled pot until everyone in the group has had their turn.',
+      a: 'ROSCA (Rotating Savings and Credit Association) is a community savings tradition. Members contribute on a schedule chosen for their group, and each scheduled payout cycle one member receives the pooled contributions until everyone has had their turn.',
     },
     {
-      q: 'How are daily contributions collected?',
-      a: 'Members can contribute in seconds directly from their portal using Mobile Money (MTN MoMo, Telecel Cash, AT Money) or debit/credit cards via Paystack. If cash is paid in person, the Agent records a verified cash override in the platform ledger.',
+      q: 'How are contributions collected?',
+      a: 'Members can contribute on their group’s scheduled dates directly from their portal using Mobile Money (MTN MoMo, Telecel Cash, AT Money) or debit/credit cards via Paystack. If cash is paid in person, the Agent records a verified cash override in the platform ledger.',
     },
     {
-      q: 'What happens if a member misses a daily payment?',
-      a: 'Missed payments immediately trigger automated reconciliation flags on the Agent ledger. The delinquent member receives SMS/WhatsApp alerts, and their on-time Reliability Score is adjusted until the arrears are cleared.',
+      q: 'What happens if a member misses a scheduled contribution?',
+      a: 'Missed contributions trigger reconciliation flags on the Agent ledger. The member’s on-time Reliability Score is adjusted until the arrears are cleared.',
     },
     {
       q: 'Can the Agent change the payout schedule mid-cycle?',
-      a: 'No. To guarantee fairness and trust, rotation calendar slots are cryptographically locked once the cycle starts. Neither the Agent nor members can modify past or active payout orders.',
+      a: 'Payout dates are calculated from the group’s configured frequency and each slot’s payout cycle. Past or active payout orders cannot be modified.',
     },
     {
-      q: 'When and how is the weekly payout distributed?',
-      a: 'Each cycle week runs Monday 00:00 GMT to Sunday 23:59 GMT. On Sunday evening, once daily collections are verified, the full accumulated pool is disbursed directly to the scheduled recipient via their registered Mobile Money wallet or bank account.',
+      q: 'When is a payout distributed?',
+      a: 'Each group has its own payout frequency and start date. On a slot’s scheduled payout date, the Agent sends the payout to the member and records proof of payment.',
     },
   ];
   // Sample rotation for roadmap display
@@ -99,7 +99,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
         </h1>
 
         <p className="hero-subtitle">
-          Smarter group savings, simplified. Pool a fixed daily contribution every week from Monday to Sunday. Each week, one member receives the complete pooled payout. Enjoy effortless tracking, complete transparency, 100% accuracy and seamless weekly payouts for your savings group.
+          Smarter group savings, simplified. Choose a contribution and payout schedule for each group, track every cycle, and keep members informed with transparent records.
         </p>
 
         <div className="hero-ctas">
@@ -136,8 +136,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
             <span className="stat-label">Transparent Rotation</span>
           </div>
           <div className="stat-card">
-            <span className="stat-value">7 Days</span>
-            <span className="stat-label">Mon–Sun Contribution</span>
+            <span className="stat-value">Flexible</span>
+            <span className="stat-label">Group Cycle Schedules</span>
           </div>
           <div className="stat-card">
             <span className="stat-value">Paystack</span>
@@ -189,7 +189,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                 Interactive Susu Pool Calculator
               </h2>
               <p style={{ color: 'var(--color-slate-200)', fontSize: '0.88rem' }}>
-                Select a preset or adjust the sliders to calculate weekly lump-sum payouts instantly.
+                Weekly example calculator: estimate the pool from a daily amount and group size.
               </p>
             </div>
           </div>
@@ -222,7 +222,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
               <div className="form-group">
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.4rem' }}>
                   <label className="form-label" style={{ color: '#fff', margin: 0 }}>
-                    Fixed Daily Contribution (Mon–Sun)
+                    Example Daily Contribution (Mon–Sun)
                   </label>
                   <strong style={{ color: 'var(--color-gold-400)', fontSize: '1.1rem' }}>
                     GH₵ {dailyAmount}
@@ -293,9 +293,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
             <Clock size={14} />
             <span>Rotation Mechanics</span>
           </div>
-          <h2>Cycle at a Glance: How 5 Members Save GH₵700</h2>
+          <h2>Weekly Example: How 5 Members Save GH₵700</h2>
           <p>
-            With a GH₵20 daily contribution and 5 members, every member contributes GH₵140 each week. Every Sunday, one member receives the complete GH₵700 lump sum.
+            In this weekly example, five members contributing GH₵20 daily each contribute GH₵140 per week. One member receives the pooled GH₵700 on the scheduled payout date.
           </p>
         </div>
 
@@ -345,7 +345,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
             <Users className="step-icon" color="var(--color-emerald-700)" size={32} />
             <h3>1. Agent Setup & Invites</h3>
             <p>
-              The Agent creates the group, sets the daily amount (e.g. GH₵20), and invites trusted members via SMS, email, or private token links.
+              The Agent creates a group, chooses its contribution and payout schedules, sets the amount per cycle, and invites members.
             </p>
           </div>
 
@@ -361,9 +361,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
           <div className="card step-card">
             <div className="step-num">3</div>
             <Calendar className="step-icon" color="var(--color-emerald-700)" size={32} />
-            <h3>3. Weekly Sunday Payout</h3>
+            <h3>3. Scheduled Payout</h3>
             <p>
-              Every Sunday night, the full weekly pool is disbursed directly to the scheduled recipient according to the locked rotation calendar.
+              On the date set by the group’s payout schedule, the Agent sends the pool to the assigned member and records proof.
             </p>
           </div>
         </div>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { X, Send, Copy, Check, Mail, Phone, Key, Plus, Trash2 } from 'lucide-react';
 import { MemberSlotDraft } from '../../types/susu';
+import { getGroupDefaultCycleAmount } from '../../utils/rotation';
 
 interface InviteMemberModalProps {
   isOpen: boolean;
@@ -9,11 +10,11 @@ interface InviteMemberModalProps {
   allowGroupSelection?: boolean;
 }
 
-function getFirstAvailablePayoutWeek(usedWeeks: number[]): number {
-  const used = new Set(usedWeeks);
-  let week = 1;
-  while (used.has(week)) week += 1;
-  return week;
+function getFirstAvailablePayoutCycle(usedCycles: number[]): number {
+  const used = new Set(usedCycles);
+  let cycle = 1;
+  while (used.has(cycle)) cycle += 1;
+  return cycle;
 }
 
 export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, onClose, allowGroupSelection = false }) => {
@@ -28,9 +29,12 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const targetGroup = groups.find((item) => item.id === selectedGroupId) || group;
+  const defaultCycleAmount = targetGroup
+    ? getGroupDefaultCycleAmount(targetGroup, memberSlots.filter((slot) => slot.groupId === targetGroup.id))
+    : 0;
   const usedGroupPayoutWeeks = memberSlots
     .filter((slot) => slot.groupId === targetGroup?.id)
-    .map((slot) => slot.payoutWeek);
+    .map((slot) => slot.payoutCycleNumber);
 
   useEffect(() => {
     if (group && !selectedGroupId) setSelectedGroupId(group.id);
@@ -38,9 +42,9 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
 
   useEffect(() => {
     if (targetGroup) {
-      setSlots([{ slotName: '', amountPerWeek: 200, payoutWeek: getFirstAvailablePayoutWeek(usedGroupPayoutWeeks) }]);
+      setSlots([{ slotName: '', amountPerCycle: defaultCycleAmount, amountPerWeek: defaultCycleAmount, payoutCycleNumber: getFirstAvailablePayoutCycle(usedGroupPayoutWeeks), payoutWeek: getFirstAvailablePayoutCycle(usedGroupPayoutWeeks) }]);
     }
-  }, [targetGroup?.id]);
+  }, [targetGroup?.id, defaultCycleAmount]);
 
   if (!isOpen) return null;
 
@@ -81,7 +85,8 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
     setName('');
     setEmail('');
     setPhone('');
-    setSlots(targetGroup ? [{ slotName: '', amountPerWeek: 200, payoutWeek: getFirstAvailablePayoutWeek(usedGroupPayoutWeeks) }] : []);
+    const firstCycle = getFirstAvailablePayoutCycle(usedGroupPayoutWeeks);
+    setSlots(targetGroup ? [{ slotName: '', amountPerCycle: defaultCycleAmount, amountPerWeek: defaultCycleAmount, payoutCycleNumber: firstCycle, payoutWeek: firstCycle }] : []);
     setErrorMessage('');
     setGeneratedInvite(null);
     onClose();
@@ -118,10 +123,10 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
                   </select>
                 </label>
               )}
-              Inviting to circle: <strong>{targetGroup.name}</strong> ({targetGroup.currency}{targetGroup.fixedDailyAmount}/day base)
+              Inviting to circle: <strong>{targetGroup.name}</strong> · {targetGroup.currency}{defaultCycleAmount} default per cycle
             </div>
             <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)', marginBottom: '1.25rem' }}>
-              One person keeps one login, even when they hold multiple slots. Weekly slot amounts are collected as daily contributions.
+              One person keeps one login, even when they hold multiple slots. Each slot contributes its amount on every scheduled contribution date.
             </p>
 
             <div className="form-group">
@@ -165,7 +170,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '0.75rem' }}>
                 <div>
                   <strong>Member slots</strong>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>1–5 slots. Each payout week can be assigned to only one slot in this group.</div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--color-slate-500)' }}>1–5 slots. Each payout cycle can be assigned to only one slot in this group.</div>
                 </div>
                 <button
                   type="button"
@@ -173,10 +178,15 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
                   disabled={slots.length >= 5}
                   onClick={() => setSlots((current) => [...current, {
                     slotName: '',
-                    amountPerWeek: current[0]?.amountPerWeek || 200,
-                    payoutWeek: getFirstAvailablePayoutWeek([
+                    amountPerCycle: current[0]?.amountPerCycle || defaultCycleAmount,
+                    amountPerWeek: current[0]?.amountPerCycle || defaultCycleAmount,
+                    payoutCycleNumber: getFirstAvailablePayoutCycle([
                       ...usedGroupPayoutWeeks,
-                      ...current.map((slot) => slot.payoutWeek)
+                      ...current.map((slot) => slot.payoutCycleNumber)
+                    ]),
+                    payoutWeek: getFirstAvailablePayoutCycle([
+                      ...usedGroupPayoutWeeks,
+                      ...current.map((slot) => slot.payoutCycleNumber)
                     ])
                   }])}
                 >
@@ -190,12 +200,12 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
                     <input className="form-input" value={slot.slotName} required maxLength={60} placeholder="e.g. AMA" onChange={(event) => setSlots((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, slotName: event.target.value } : item))} />
                   </div>
                   <div className="form-group" style={{ margin: 0 }}>
-                    <label className="form-label">Amount / Week *</label>
-                    <input className="form-input" type="number" min="0.01" step="0.01" required value={slot.amountPerWeek} onChange={(event) => setSlots((current) => current.map((item) => ({ ...item, amountPerWeek: Number(event.target.value) })))} />
+                    <label className="form-label">Amount / Cycle *</label>
+                    <input className="form-input" type="number" min="0.01" step="0.01" required value={slot.amountPerCycle} onChange={(event) => setSlots((current) => current.map((item) => ({ ...item, amountPerCycle: Number(event.target.value), amountPerWeek: Number(event.target.value) })))} />
                   </div>
                   <div className="form-group" style={{ margin: 0 }}>
-                    <label className="form-label">Payout Week *</label>
-                    <input className="form-input" type="number" min="1" step="1" required value={slot.payoutWeek} onChange={(event) => setSlots((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, payoutWeek: Number(event.target.value) } : item))} />
+                    <label className="form-label">Payout Cycle *</label>
+                    <input className="form-input" type="number" min="1" step="1" required value={slot.payoutCycleNumber} onChange={(event) => setSlots((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, payoutCycleNumber: Number(event.target.value), payoutWeek: Number(event.target.value) } : item))} />
                   </div>
                   {slots.length > 1 && (
                     <button type="button" className="btn-outline" aria-label={`Remove slot ${index + 1}`} onClick={() => setSlots((current) => current.filter((_, itemIndex) => itemIndex !== index))}>
@@ -205,7 +215,7 @@ export const InviteMemberModal: React.FC<InviteMemberModalProps> = ({ isOpen, on
                 </div>
               ))}
               <div style={{ textAlign: 'right', fontWeight: 700, color: 'var(--color-emerald-800)' }}>
-                Total weekly contribution: {targetGroup.currency}{slots.reduce((total, slot) => total + (Number(slot.amountPerWeek) || 0), 0).toFixed(2)}
+                Total per contribution cycle: {targetGroup.currency}{slots.reduce((total, slot) => total + (Number(slot.amountPerCycle) || 0), 0).toFixed(2)}
               </div>
             </div>
 

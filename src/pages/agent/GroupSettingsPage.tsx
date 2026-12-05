@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { Save, Settings, Key, ShieldCheck, CreditCard, Headphones, UserCheck } from 'lucide-react';
-import { getNearestMonday } from '../../utils/dates';
+import { formatDateStr } from '../../utils/dates';
 import { AgentPaymentConfigPage } from './AgentPaymentConfigPage';
 import { LiveSupportPage } from './LiveSupportPage';
 import { AgentProfilePage } from './AgentProfilePage';
+import { getFrequencyLabel, getScheduleDescription } from '../../utils/cycles';
+import { getGroupDefaultCycleAmount } from '../../utils/rotation';
 
 interface GroupSettingsPageProps {
   initialTab?: 'profile' | 'payments' | 'support' | 'agent';
@@ -12,26 +14,26 @@ interface GroupSettingsPageProps {
 }
 
 export const GroupSettingsPage: React.FC<GroupSettingsPageProps> = ({ initialTab = 'profile', onNavigate }) => {
-  const { group, myGroups, setActiveGroupId, updateGroupSettings } = useSusu();
+  const { group, myGroups, memberSlots, setActiveGroupId, updateGroupSettings } = useSusu();
 
   const [activeTab, setActiveTab] = useState<'profile' | 'payments' | 'support' | 'agent'>(initialTab);
 
   const [name, setName] = useState(group?.name || '');
-  const [fixedDailyAmount, setFixedDailyAmount] = useState(group?.fixedDailyAmount || 20);
+  const [fixedDailyAmount, setFixedDailyAmount] = useState(group ? getGroupDefaultCycleAmount(group, memberSlots.filter((slot) => slot.groupId === group.id)) : 20);
   const [currency, setCurrency] = useState(group?.currency || 'GH₵');
-  const [cycleStartDate, setCycleStartDate] = useState(group?.cycleStartDate || getNearestMonday());
+  const [cycleStartDate, setCycleStartDate] = useState(group?.startDate || group?.cycleStartDate || formatDateStr(new Date()));
   const [paystackPublicKey, setPaystackPublicKey] = useState(group?.paystackPublicKey || '');
   const [saved, setSaved] = useState(false);
 
   React.useEffect(() => {
     if (group) {
       setName(group.name || '');
-      setFixedDailyAmount(group.fixedDailyAmount || 20);
+      setFixedDailyAmount(getGroupDefaultCycleAmount(group, memberSlots.filter((slot) => slot.groupId === group.id)) || 20);
       setCurrency(group.currency || 'GH₵');
-      setCycleStartDate(group.cycleStartDate || getNearestMonday());
+      setCycleStartDate(group.startDate || group.cycleStartDate || formatDateStr(new Date()));
       setPaystackPublicKey(group.paystackPublicKey || '');
     }
-  }, [group?.id, group?.name, group?.fixedDailyAmount, group?.currency, group?.cycleStartDate, group?.paystackPublicKey]);
+  }, [group?.id, group?.name, group?.fixedDailyAmount, group?.currency, group?.cycleStartDate, group?.startDate, group?.paystackPublicKey, memberSlots]);
 
   if (!group) {
     return (
@@ -58,6 +60,7 @@ export const GroupSettingsPage: React.FC<GroupSettingsPageProps> = ({ initialTab
       fixedDailyAmount: Number(fixedDailyAmount),
       currency,
       cycleStartDate,
+      startDate: cycleStartDate,
       paystackPublicKey
     });
     setSaved(true);
@@ -164,7 +167,7 @@ export const GroupSettingsPage: React.FC<GroupSettingsPageProps> = ({ initialTab
             <div>
               <h1 style={{ fontSize: '2rem', margin: 0 }}>Susu Group Profile</h1>
               <p style={{ color: 'var(--color-slate-600)', fontSize: '0.9rem', margin: '0.35rem 0 0 0' }}>
-                Configure fixed contribution amounts, start dates, and Paystack credentials.
+                Configure the group&apos;s contribution amount, cycle start date, and Paystack credentials.
               </p>
             </div>
             {myGroups.length > 1 && (
@@ -186,7 +189,7 @@ export const GroupSettingsPage: React.FC<GroupSettingsPageProps> = ({ initialTab
                 >
                   {myGroups.map((g) => (
                     <option key={g.id} value={g.id}>
-                      {g.name} ({g.currency}{g.fixedDailyAmount}/day)
+                      {g.name} ({getFrequencyLabel(g.contributionFrequency)})
                     </option>
                   ))}
                 </select>
@@ -242,7 +245,7 @@ export const GroupSettingsPage: React.FC<GroupSettingsPageProps> = ({ initialTab
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Fixed Daily Contribution Amount</label>
+                  <label className="form-label">Default Amount Per Contribution Cycle</label>
                   <input
                     type="number"
                     className="form-input"
@@ -255,16 +258,16 @@ export const GroupSettingsPage: React.FC<GroupSettingsPageProps> = ({ initialTab
               </div>
 
               <div className="form-group">
-                <label className="form-label">Cycle Start Date (Monday Enforced)</label>
+                <label className="form-label">Cycle Start Date</label>
                 <input
                   type="date"
                   className="form-input"
                   value={cycleStartDate}
-                  onChange={(e) => setCycleStartDate(getNearestMonday(e.target.value))}
+                  onChange={(e) => setCycleStartDate(e.target.value)}
                   required
                 />
                 <span style={{ fontSize: '0.75rem', color: 'var(--color-slate-500)', marginTop: '0.25rem', display: 'block' }}>
-                  Must be a Monday. Week 1 starts on this date.
+                  {getScheduleDescription(group)} contributions start from this date. Payouts follow {getScheduleDescription(group, 'payout').toLowerCase()}.
                 </span>
               </div>
 
