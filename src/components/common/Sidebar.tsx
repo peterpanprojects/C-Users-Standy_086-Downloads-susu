@@ -15,7 +15,8 @@ import {
   UserCheck,
   Layers,
   Plus,
-  X
+  X,
+  ClipboardCheck
 } from 'lucide-react';
 import { CreateGroupModal } from '../agent/CreateGroupModal';
 
@@ -260,6 +261,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
               >
                 <Sliders size={18} className="sidebar-icon" />
                 <span>Payment Engine</span>
+              </button>
+              <button
+                className={navItemClass('/admin/payouts')}
+                onClick={() => handleNavClick('/admin/payouts')}
+              >
+                <ClipboardCheck size={18} className="sidebar-icon" />
+                <span>Payout Receipts</span>
               </button>
               <button
                 className={navItemClass('/agent/live-support')}

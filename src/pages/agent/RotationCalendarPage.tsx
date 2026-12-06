@@ -1,25 +1,13 @@
 import React from 'react';
 import { useSusu } from '../../context/SusuContext';
-import { Banknote, CheckCircle2 } from 'lucide-react';
+import { PayoutProofPanel } from '../../components/common/PayoutProofPanel';
 
 export const RotationCalendarPage: React.FC = () => {
-  const { schedule, group, myGroups, activeGroupId, setActiveGroupId, markSlotPaidOut } = useSusu();
+  const { schedule, group, myGroups, activeGroupId, setActiveGroupId, activeAgentId, markSlotPaidOut } = useSusu();
 
   if (!group) {
     return <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--color-slate-500)' }}>No group found. Please create or select a Susu group first.</div>;
   }
-
-  const handleManualPayout = async (slotId: string, slotName: string, memberName: string, amount: number) => {
-    const confirmed = window.confirm(
-      `MANUAL PAYOUT CONFIRMATION\n\nDid you give ${group.currency}${amount.toFixed(2)} CASH / MoMo to ${slotName} (${memberName})?\n\nThis marks only this slot as paid out.`
-    );
-    if (!confirmed) return;
-    try {
-      await markSlotPaidOut(slotId);
-    } catch (error) {
-      alert(error instanceof Error ? error.message : 'Unable to record this payout.');
-    }
-  };
 
   return (
     <div className="rotation-calendar-page">
@@ -42,7 +30,7 @@ export const RotationCalendarPage: React.FC = () => {
       </div>
 
       <div style={{ background: 'var(--color-emerald-50)', border: '1px solid var(--color-emerald-300)', borderRadius: 'var(--radius-md)', padding: '1rem 1.25rem', marginBottom: '1.5rem', fontSize: '0.85rem', color: 'var(--color-emerald-950)' }}>
-        <strong>Manual payout flow:</strong> Send the payout to the named slot owner, then mark only that slot as paid out.
+        <strong>Manual payout flow:</strong> Send the payout to the named slot owner, then upload the transfer receipt. The member and Super Admin can review the proof.
       </div>
 
       <div className="card">
@@ -72,14 +60,21 @@ export const RotationCalendarPage: React.FC = () => {
                   <td>{slot.slotId ? `${group.currency}${(slot.amountPerCycle || 0).toFixed(2)}` : '—'}</td>
                   <td><strong>{slot.slotId ? `${group.currency}${slot.expectedPoolAmount.toFixed(2)}` : '—'}</strong></td>
                   <td><span className={`status-pill ${slot.status}`}>{slot.status.replace('_', ' ')}</span></td>
-                  <td style={{ textAlign: 'right' }}>
-                    {slot.slotId && slot.expectedPoolAmount > 0 && slot.status !== 'paid_out' && (slot.status === 'current' || slot.status === 'overdue') ? (
-                      <button className="btn-gold" onClick={() => void handleManualPayout(slot.slotId!, slot.slotName || 'Slot', slot.memberName, slot.expectedPoolAmount)}>
-                        <Banknote size={15} /> Mark Paid Out
-                      </button>
-                    ) : slot.slotId && slot.status === 'paid_out' ? (
-                      <span style={{ color: 'var(--color-emerald-700)', fontWeight: 700 }}><CheckCircle2 size={14} /> Paid</span>
-                    ) : slot.slotId && slot.expectedPoolAmount === 0 ? (
+                  <td style={{ textAlign: 'right', minWidth: '300px' }}>
+                    {slot.slotId && slot.expectedPoolAmount > 0 && slot.status !== 'upcoming' ? (
+                      <PayoutProofPanel
+                        role="agent"
+                        slot={slot}
+                        group={group}
+                        agentId={activeAgentId || group.agentId}
+                        onBeforeAgentUpload={() => window.confirm(
+                          `Confirm you sent ${group.currency}${slot.expectedPoolAmount.toFixed(2)} to ${slot.slotName} (${slot.memberName}). Upload the transfer receipt as proof.`
+                        )}
+                        onAgentProofSaved={() => markSlotPaidOut(slot.slotId!)}
+                      />
+                    ) : slot.slotId && slot.status === 'upcoming' ? (
+                      <span style={{ color: 'var(--color-slate-400)' }}>Proof upload opens on the due date</span>
+                    ) : slot.slotId ? (
                       <span style={{ color: 'var(--color-slate-400)' }}>No contributions in interval</span>
                     ) : <span style={{ color: 'var(--color-slate-400)' }}>Not assigned</span>}
                   </td>

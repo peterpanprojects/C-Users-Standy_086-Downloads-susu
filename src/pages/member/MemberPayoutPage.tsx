@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { useSusu } from '../../context/SusuContext';
 import { Calendar, CheckCircle2 } from 'lucide-react';
+import { PayoutProofPanel } from '../../components/common/PayoutProofPanel';
 
 export const MemberPayoutPage: React.FC = () => {
   const { activeMemberId, members, schedule, group } = useSusu();
   const [activeFilter, setActiveFilter] = useState<'all' | 'mine'>('all');
-  const currentMember = members.find((member) => member.id === activeMemberId) || members[0];
+  const currentMember = members.find((member) => member.id === activeMemberId);
 
   if (!currentMember || !group) {
     return (
@@ -61,12 +62,13 @@ export const MemberPayoutPage: React.FC = () => {
                 <th>Contribution / Cycle</th>
                 <th>Expected Payout</th>
                 <th>Status</th>
+                <th>Receipt / Confirmation</th>
               </tr>
             </thead>
             <tbody>
               {visibleSlots.length === 0 ? (
                 <tr>
-                  <td colSpan={5} style={{ textAlign: 'center', padding: '2rem', color: 'var(--color-slate-500)' }}>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: '2rem', color: 'var(--color-slate-500)' }}>
                     No payout slots are scheduled yet. Contact your Susu agent.
                   </td>
                 </tr>
@@ -86,6 +88,20 @@ export const MemberPayoutPage: React.FC = () => {
                   <td>{group.currency}{(slot.amountPerCycle || 0).toFixed(2)} / cycle</td>
                   <td><strong>{group.currency}{slot.expectedPoolAmount.toFixed(2)}</strong></td>
                   <td><span className={`status-pill ${slot.status}`}>{slot.status.replace('_', ' ')}</span></td>
+                  <td style={{ minWidth: '300px' }}>
+                    {slot.memberId === currentMember.id && slot.status !== 'upcoming' && slot.expectedPoolAmount > 0 ? (
+                      <PayoutProofPanel
+                        role="member"
+                        slot={slot}
+                        group={group}
+                        agentId={group.agentId}
+                      />
+                    ) : slot.memberId !== currentMember.id ? (
+                      <span style={{ color: 'var(--color-slate-500)' }}>Private member payout record</span>
+                    ) : slot.status === 'upcoming' ? (
+                      <span style={{ color: 'var(--color-slate-500)' }}>Receipt actions open on the due date</span>
+                    ) : <span style={{ color: 'var(--color-slate-500)' }}>No payout is available for this cycle yet.</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>

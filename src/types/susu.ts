@@ -238,27 +238,38 @@ export interface PayoutScheduleWeek {
 }
 
 export type PayoutDisbursementStatus =
-  | 'transferring_to_agent'
   | 'awaiting_agent'
   | 'sent_to_member'
   | 'member_received'
   | 'member_disputed'
   | 'transfer_failed';
 
+export type PayoutProofReviewStatus = 'not_submitted' | 'pending' | 'verified' | 'rejected';
+
 export interface PayoutDisbursement {
   id: string;
   groupId: string;
   agentId: string;
   memberId: string;
-  weekNumber: number;
-  weekStartDate: string;
-  weekEndDate: string;
+  slotId: string;
+  payoutCycleNumber: number;
+  dueDate: string;
   currency: string;
   poolAmount: number;
   transferAmount: number;
   status: PayoutDisbursementStatus;
-  transferReference?: string;
-  proofPath?: string;
+  agentProofPath?: string;
+  agentProofFileName?: string;
+  agentProofUploadedAt?: string;
+  agentProofReviewStatus: PayoutProofReviewStatus;
+  agentProofReviewNote?: string;
+  agentProofReviewedAt?: string;
+  memberProofPath?: string;
+  memberProofFileName?: string;
+  memberProofUploadedAt?: string;
+  memberProofReviewStatus: PayoutProofReviewStatus;
+  memberProofReviewNote?: string;
+  memberProofReviewedAt?: string;
   agentSentAt?: string;
   memberResponse?: 'received' | 'not_received';
   memberRespondedAt?: string;
