@@ -88,7 +88,7 @@ export interface SusuContextType {
   updateMemberProfile: (memberId: string, partial: Partial<GroupMember>) => void;
   loginWithUniqueCode: (code: string) => boolean;
   inviteMember: (name: string, email: string, phone: string, slots: MemberSlotDraft[], groupId?: string) => Promise<{ token: string; inviteUrl: string; uniqueCode: string }>;
-  acceptInviteToken: (token: string, name: string, phone: string) => Promise<boolean>;
+  acceptInviteToken: (token: string, name: string, phone: string, slotPayoutCycles: { slotId: string; payoutCycleNumber: number }[]) => Promise<boolean>;
   removeMember: (memberId: string) => void;
   deleteGroup: (groupId?: string) => void;
   markCashPayment: (memberId: string, dateStr: string, slotIds: string[]) => Promise<void>;
@@ -1232,15 +1232,17 @@ const inviteMember = async (name: string, email: string, phone: string, slots: M
   return { token, inviteUrl: `${window.location.origin}/invite/${token}`, uniqueCode };
 };
 
-const acceptInviteToken = async (token: string, name: string, phone: string): Promise<boolean> => {
+const acceptInviteToken = async (
+  token: string,
+  name: string,
+  phone: string,
+  slotPayoutCycles: { slotId: string; payoutCycleNumber: number }[]
+): Promise<boolean> => {
   try {
     const { supabase } = await import('../services/db');
     if (!supabase) {
-      console.error("No supabase");
-      return false;
+      throw new Error('Supabase is not configured.');
     }
-
-    console.log("Checking token:", token);
 
     const { data: invite, error: fetchError } = await supabase
       .from('group_invites')
@@ -1248,39 +1250,70 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
       .eq('token', token)
       .single();
 
-    console.log("Invite fetched:", invite, fetchError);
-
     if (fetchError || !invite) {
-      console.error("Invite not found", fetchError);
-      return false;
+      throw new Error(`Invitation could not be found: ${fetchError?.message || 'No matching invitation.'}`);
     }
-
+    if (invite.status !== 'pending') {
+      throw new Error('This invitation has already been used. Ask your agent for a new invitation.');
+    }
     if (invite.expires_at && new Date(invite.expires_at) < new Date()) {
-      console.error("Expired");
-      return false;
+      throw new Error('This invitation has expired. Ask your agent for a new invitation.');
     }
 
-    // Update to accepted - LOG ERROR
-    const { error: updateInviteError } = await supabase
-      .from('group_invites')
-      .update({
-        status: 'accepted',
-        accepted_at: new Date().toISOString()
-      })
-      .eq('token', token);
+    const [{ data: invitedSlots, error: invitedSlotsError }, { data: groupSlots, error: groupSlotsError }] = await Promise.all([
+      supabase
+        .from('member_slots')
+        .select('id, member_id, group_id, payout_cycle_number')
+        .eq('member_id', invite.member_id)
+        .eq('group_id', invite.group_id),
+      supabase
+        .from('member_slots')
+        .select('id, member_id, group_id, payout_cycle_number')
+        .eq('group_id', invite.group_id)
+    ]);
+    if (invitedSlotsError) throw new Error(`Could not load your invited slots: ${invitedSlotsError.message}`);
+    if (groupSlotsError) throw new Error(`Could not check available payout cycles: ${groupSlotsError.message}`);
+    if (!invitedSlots?.length) throw new Error('No payout slots were found for this invitation. Contact your agent.');
 
-    if (updateInviteError) {
-      console.error("Failed to update group_invites:", updateInviteError);
-      alert(`DB Error updating invite: ${updateInviteError.message}. Fix RLS!`);
-      return false;
+    const invitedSlotIds = new Set(invitedSlots.map((slot) => slot.id));
+    const requestedIds = new Set(slotPayoutCycles.map((selection) => selection.slotId));
+    if (requestedIds.size !== slotPayoutCycles.length || requestedIds.size !== invitedSlotIds.size ||
+      [...invitedSlotIds].some((slotId) => !requestedIds.has(slotId))) {
+      throw new Error('Choose a payout cycle for each of your invited slots.');
     }
 
-    // Activate member
-    setMembers(prev => prev.map(m => 
-      m.inviteToken === token || m.id === invite.member_id
-        ? { ...m, inviteStatus: 'active' as any, name: name || m.name, phone: phone || m.phone, slotLocked: true }
-        : m
-    ));
+    const selectedCycles = slotPayoutCycles.map((selection) => selection.payoutCycleNumber);
+    if (selectedCycles.some((cycleNumber) => !Number.isInteger(cycleNumber) || cycleNumber < 1) ||
+      new Set(selectedCycles).size !== selectedCycles.length) {
+      throw new Error('Each invited slot must have a different valid payout cycle.');
+    }
+    for (const selection of slotPayoutCycles) {
+      const occupyingSlot = (groupSlots || []).find((slot) =>
+        Number(slot.payout_cycle_number) === selection.payoutCycleNumber && slot.id !== selection.slotId
+      );
+      if (occupyingSlot) {
+        throw new Error('One of those payout cycles is already assigned. Choose another available cycle and try again.');
+      }
+    }
+
+    for (const selection of slotPayoutCycles) {
+      const currentSlot = invitedSlots.find((slot) => slot.id === selection.slotId);
+      if (Number(currentSlot?.payout_cycle_number) === selection.payoutCycleNumber) continue;
+      try {
+        await DatabaseService.updateMemberSlotPayoutCycle(
+          selection.slotId,
+          invite.group_id,
+          invite.member_id,
+          selection.payoutCycleNumber
+        );
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : 'Unknown database error.';
+        if (detail.toLowerCase().includes('duplicate') || detail.toLowerCase().includes('unique')) {
+          throw new Error('One of those payout cycles was just taken. Refresh the invitation and choose another available cycle.');
+        }
+        throw error;
+      }
+    }
 
     const { error: memberError } = await supabase
       .from('group_members')
@@ -1291,15 +1324,35 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
       })
       .eq('id', invite.member_id);
 
-    if (memberError) {
-      console.error("Member update error (but invite accepted anyway):", memberError);
-      // Don't fail - invite is already burned, let them in
-    }
+    if (memberError) throw new Error(`Could not activate your member account: ${memberError.message}`);
+
+    const { data: acceptedInvite, error: updateInviteError } = await supabase
+      .from('group_invites')
+      .update({ status: 'accepted', accepted_at: new Date().toISOString() })
+      .eq('token', token)
+      .eq('status', 'pending')
+      .select('id')
+      .maybeSingle();
+    if (updateInviteError) throw new Error(`Could not finish accepting the invitation: ${updateInviteError.message}`);
+    if (!acceptedInvite) throw new Error('This invitation has already been used. Ask your agent for a new invitation.');
+
+    setMemberSlots((prev) => prev.map((slot) => {
+      const selected = slotPayoutCycles.find((selection) => selection.slotId === slot.id);
+      return selected
+        ? { ...slot, payoutCycleNumber: selected.payoutCycleNumber, payoutWeek: selected.payoutCycleNumber }
+        : slot;
+    }));
+    setMembers((prev) => prev.map((member) =>
+      member.inviteToken === token || member.id === invite.member_id
+        ? { ...member, inviteStatus: 'active', name: name || member.name, phone: phone || member.phone, slotLocked: true }
+        : member
+    ));
 
     return true;
-  } catch (e: any) {
-    console.error("acceptInviteToken exception:", e);
-    alert(`Exception: ${e.message}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error while accepting the invitation.';
+    console.error('acceptInviteToken exception:', error);
+    alert(message);
     return false;
   }
 };

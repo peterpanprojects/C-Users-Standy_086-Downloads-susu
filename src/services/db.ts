@@ -805,6 +805,19 @@ export const DatabaseService = {
     const { error } = await supabase.from('member_slots').update({ status }).eq('id', slotId);
     if (error) throw new Error(`Failed to update payout slot: ${error.message}`);
   },
+  async updateMemberSlotPayoutCycle(slotId: string, groupId: string, memberId: string, cycleNumber: number): Promise<void> {
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const { data, error } = await supabase
+      .from('member_slots')
+      .update({ payout_cycle_number: cycleNumber, payout_week: cycleNumber })
+      .eq('id', slotId)
+      .eq('group_id', groupId)
+      .eq('member_id', memberId)
+      .select('id')
+      .maybeSingle();
+    if (error) throw new Error(`Failed to update payout cycle: ${error.message}`);
+    if (!data) throw new Error('The selected payout slot could not be found. Refresh the invitation and try again.');
+  },
   async deleteMember(memberId: string): Promise<void> {
     if (!supabase) throw new Error('Supabase is not configured.');
     const { error } = await supabase.from('group_members').delete().eq('id', memberId);

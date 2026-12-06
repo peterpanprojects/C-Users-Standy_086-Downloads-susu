@@ -1,6 +1,6 @@
 import { GroupMember, MemberSlot, PayoutScheduleWeek, PayoutWeekStatus, SusuGroup } from '../types/susu';
 import { addDays, formatDateStr } from './dates';
-import { getCycleDailyAmountMinor, getCycleDate, getFirstCycleDate } from './cycles';
+import { countCycleDatesBetween, getCycleDailyAmountMinor, getCycleDate } from './cycles';
 
 export function getSlotCycleAmount(slot: Pick<MemberSlot, 'amountPerCycle'>): number {
   return slot.amountPerCycle;
@@ -28,19 +28,9 @@ export function generateSlotPayoutSchedule(
   for (let cycleNumber = 1; cycleNumber <= totalCycles; cycleNumber++) {
     const dueDate = getCycleDate(group, cycleNumber, 'payout');
     const previousPayoutDate = cycleNumber > 1 ? getCycleDate(group, cycleNumber - 1, 'payout') : null;
-    const firstContributionDate = getFirstCycleDate(group);
-    let contributionDate = previousPayoutDate
-      ? addDays(previousPayoutDate, 1)
-      : firstContributionDate;
-    let expectedPoolMinor = 0;
-    while (contributionDate <= dueDate) {
-      expectedPoolMinor += activeSlots.reduce(
-        (total, slot) => total + getCycleDailyAmountMinor(group, slot.amountPerCycle, contributionDate),
-        0
-      );
-      contributionDate = addDays(contributionDate, 1);
-    }
-    const expectedPoolAmount = expectedPoolMinor / 100;
+    const contributionCyclesInWindow = countCycleDatesBetween(group, previousPayoutDate, dueDate, 'contribution');
+    const contributionAmountPerCycle = activeSlots.reduce((total, slot) => total + slot.amountPerCycle, 0);
+    const expectedPoolAmount = contributionAmountPerCycle * contributionCyclesInWindow;
     const cycleSlots = activeSlots.filter((slot) => slot.payoutCycleNumber === cycleNumber);
     const statusForCycle = (): PayoutWeekStatus => {
       if (todayStr > dueDate) return 'overdue';
