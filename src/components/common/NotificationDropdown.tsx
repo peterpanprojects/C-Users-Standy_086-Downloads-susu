@@ -15,6 +15,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({ alig
     clearAllNotifications,
     currentUserRole,
     activeMemberId,
+    activeAgentId,
     myGroups
   } = useSusu();
 
@@ -36,11 +37,13 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({ alig
     }
 
     if (currentUserRole === 'agent') {
-      // Agent: See system notifications (no memberId) + all notifications for his groups
+      // Agent: See their own direct notifications, system notices, and notifications for their groups.
       const myGroupIds = new Set((myGroups || []).map((g: any) => g.id));
       return notifications
         .filter((n: any) => {
-          if (!n.memberId && !n.member_id) return true; // system
+          const recipientAgentId = n.agentId || n.agent_id;
+          if (recipientAgentId && String(recipientAgentId) !== String(activeAgentId)) return false;
+          if (!n.memberId && !n.member_id && !n.groupId && !n.group_id) return true;
           const groupId = n.groupId || n.group_id;
           if (groupId && myGroupIds.has(groupId)) return true;
           return false;
@@ -54,7 +57,7 @@ export const NotificationDropdown: React.FC<NotificationDropdownProps> = ({ alig
     }
 
     return [...notifications].sort((a: any, b: any) => (b.createdAt || 0) - (a.createdAt || 0));
-  }, [notifications, currentUserRole, activeMemberId, myGroups]);
+  }, [notifications, currentUserRole, activeMemberId, activeAgentId, myGroups]);
 
   const unreadCount = visibleNotifications.filter((n) => !n.read).length;
 

@@ -110,6 +110,7 @@ export interface SusuContextType {
   markAllNotificationsAsRead: () => void;
   addNotification: (notification: Omit<AppNotification, 'id' | 'read' | 'createdAt'>) => void;
   clearAllNotifications: () => void;
+  broadcastAgentNotification: (recipient: string, title: string, message: string) => Promise<void>;
   // FIX 2: Add messaging to type
   agentMessages: AgentMessage[];
   sendAgentMessage: (groupId: string, memberId: string, message: string) => Promise<void>;
@@ -292,6 +293,8 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
 // --- NOTIFICATIONS - SUPABASE ONLY (SINGLE SOURCE) ---
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [currentAgentId, setCurrentAgentIdState] = useState<string>('');
+  const [activeAgentId, setActiveAgentIdState] = useState<string>('');
 
   useEffect(() => {
     const fetchNotifs = async () => {
@@ -303,11 +306,12 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!supabase) return;
         let query = supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(100);
         if (currentUserRole === 'member' && activeMemberId) query = query.eq('member_id', activeMemberId);
+        if (currentUserRole === 'agent' && activeAgentId) query = query.or(`agent_id.eq.${activeAgentId},agent_id.is.null`);
         const { data, error } = await query;
         if (error) { console.error(error); return; }
         if (data) {
           setNotifications(data.map((d: any) => ({
-            id: d.id, memberId: d.member_id, member_id: d.member_id, groupId: d.group_id, group_id: d.group_id,
+            id: d.id, memberId: d.member_id, member_id: d.member_id, agentId: d.agent_id, agent_id: d.agent_id, groupId: d.group_id, group_id: d.group_id,
             title: d.title, description: d.description, message: d.message, type: d.type, read: d.read,
             time: new Date(d.created_at).toLocaleString(), createdAt: new Date(d.created_at).getTime(),
           })) as any);
@@ -315,7 +319,7 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (e) { console.warn(e); }
     };
     fetchNotifs();
-  }, [currentUserRole, activeMemberId]);
+  }, [currentUserRole, activeMemberId, activeAgentId]);
 
   useEffect(() => {
     const role = currentUserRole as string;
@@ -325,28 +329,32 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
     (async () => {
       const { supabase } = await import('../services/db');
       if (!supabase) return;
-      const chName = `notifs-${currentUserRole}-${activeMemberId || 'all'}-${Date.now()}`;
+      const chName = `notifs-${currentUserRole}-${activeMemberId || activeAgentId || 'all'}-${Date.now()}`;
       channel = supabase.channel(chName).on('postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'notifications', filter: currentUserRole === 'member' && activeMemberId ? `member_id=eq.${activeMemberId}` : undefined } as any,
         (payload: any) => {
           const d = payload.new;
-          const nn = { id: d.id, memberId: d.member_id, member_id: d.member_id, groupId: d.group_id, group_id: d.group_id, title: d.title, description: d.description, message: d.message, type: d.type, read: d.read ?? false, time: new Date(d.created_at).toLocaleString(), createdAt: Date.now() } as any;
+          if (currentUserRole === 'agent' && d.agent_id && d.agent_id !== activeAgentId) return;
+          const nn = { id: d.id, memberId: d.member_id, member_id: d.member_id, agentId: d.agent_id, agent_id: d.agent_id, groupId: d.group_id, group_id: d.group_id, title: d.title, description: d.description, message: d.message, type: d.type, read: d.read ?? false, time: new Date(d.created_at).toLocaleString(), createdAt: Date.now() } as any;
           setNotifications((prev) => prev.find((p) => p.id === d.id) ? prev : [nn, ...prev]);
         }).subscribe();
     })();
     return () => { if (channel) import('../services/db').then(m => m.supabase?.removeChannel(channel)); };
-  }, [currentUserRole, activeMemberId]);
+  }, [currentUserRole, activeMemberId, activeAgentId]);
 
   const markNotificationAsRead = async (id: string) => {
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
     try { const { supabase } = await import('../services/db'); if (supabase) await supabase.from('notifications').update({ read: true }).eq('id', id); } catch {}
   };
   const markAllNotificationsAsRead = async () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    setNotifications((prev) => prev.map((n) =>
+      currentUserRole !== 'agent' || n.agentId === activeAgentId ? { ...n, read: true } : n
+    ));
     try {
       const { supabase } = await import('../services/db');
       if (!supabase) return;
       if (currentUserRole === 'member' && activeMemberId) await supabase.from('notifications').update({ read: true }).eq('member_id', activeMemberId);
+      if (currentUserRole === 'agent' && activeAgentId) await supabase.from('notifications').update({ read: true }).eq('agent_id', activeAgentId);
     } catch {}
   };
   const addNotification = async (notification: Omit<AppNotification, 'id' | 'read' | 'createdAt'>) => {
@@ -361,6 +369,34 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
         type: (notification as any).type || 'info', read: false,
       });
     } catch (e) { console.error(e); }
+  };
+  const broadcastAgentNotification = async (recipient: string, title: string, message: string) => {
+    if (currentUserRole !== 'super_admin') throw new Error('Only a Super Admin can send agent announcements.');
+    const trimmedTitle = title.trim();
+    const trimmedMessage = message.trim();
+    if (!trimmedTitle || !trimmedMessage) throw new Error('Enter both a title and a message.');
+    const recipients = recipient === 'all'
+      ? agents
+      : agents.filter((agent) => agent.id === recipient);
+    if (!recipients.length) throw new Error('No matching agent accounts were found.');
+    if (!supabase) throw new Error('Notifications cannot be sent because Supabase is not configured.');
+
+    const createdAt = new Date().toISOString();
+    const rows = recipients.map((agent) => ({
+      id: `agent-note-${crypto.randomUUID()}`,
+      agent_id: agent.id,
+      member_id: null,
+      group_id: null,
+      title: trimmedTitle,
+      description: trimmedMessage,
+      message: trimmedMessage,
+      time: createdAt,
+      type: 'info',
+      read: false,
+      created_at: createdAt
+    }));
+    const { error } = await supabase.from('notifications').insert(rows);
+    if (error) throw new Error(`Could not send agent announcement: ${error.message}`);
   };
   const clearAllNotifications = async () => {
     try {
@@ -416,9 +452,6 @@ export const SusuProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [agentRegistry, setAgentRegistry] = useState<Record<string, AgentAccount>>({});
   const [agents, setAgents] = useState<AgentAccount[]>([]);
  
-
-  const [currentAgentId, setCurrentAgentIdState] = useState<string>('');
-  const [activeAgentId, setActiveAgentIdState] = useState<string>('');
 
   useEffect(() => {
     if (!supabase) {
@@ -1594,7 +1627,7 @@ const acceptInviteToken = async (token: string, name: string, phone: string): Pr
       updateMemberProfile, loginWithUniqueCode, inviteMember, acceptInviteToken, removeMember, deleteGroup,
       markCashPayment, markSlotPaidOut, processPayment, refreshMemberPayments, reorderCalendar, remindMember, shuffleCalendar, addFeedPost, resetDemoData, resetSystemData,
       getMemberReliability, selectRotationSlot, liveSupportConfig, updateLiveSupportConfig, agentMessages, sendAgentMessage,
-      notifications, markNotificationAsRead, markAllNotificationsAsRead, addNotification, clearAllNotifications
+      notifications, markNotificationAsRead, markAllNotificationsAsRead, addNotification, clearAllNotifications, broadcastAgentNotification
     }}>
       {children}
     </SusuContext.Provider>

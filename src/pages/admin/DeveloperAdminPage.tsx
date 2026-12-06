@@ -25,6 +25,7 @@ import { EditMemberModal } from '../../components/admin/EditMemberModal';
 import { EditMemberProfileModal } from '../../components/admin/EditMemberProfileModal';
 import { DeleteMemberModal } from '../../components/admin/DeleteMemberModal';
 import { KycDossierModal } from '../../components/admin/KycDossierModal';
+import { AgentAnnouncementForm } from '../../components/admin/AgentAnnouncementForm';
 import { InviteMemberModal } from '../../components/agent/InviteMemberModal';
 import { GroupMember, AgentAccount } from '../../types/susu';
 import { getFrequencyLabel } from '../../utils/cycles';
@@ -670,6 +671,7 @@ const renderDocumentPreview = (label: string, src?: string) => {
       {/* TAB: ALL AGENTS */}
       {activeTab === 'agents' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+          <AgentAnnouncementForm />
           {/* Top Banner */}
           <div
             className="card"

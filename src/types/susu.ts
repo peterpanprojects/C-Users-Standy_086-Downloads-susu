@@ -309,6 +309,7 @@ export interface AppNotification {
   link?: string;
   createdAt: number;
   memberId?: string; // <-- add this (who should receive)
+  agentId?: string;
   groupId?: string;  // <-- add this
 }
 

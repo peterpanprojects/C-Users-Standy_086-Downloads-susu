@@ -324,6 +324,7 @@ CREATE INDEX IF NOT EXISTS idx_agent_messages_member_id ON agent_messages(member
 CREATE TABLE IF NOT EXISTS notifications (
     id TEXT PRIMARY KEY,
     member_id TEXT REFERENCES group_members(id) ON DELETE CASCADE,
+    agent_id TEXT REFERENCES agent_accounts(id) ON DELETE CASCADE,
     group_id TEXT REFERENCES susu_groups(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     description TEXT NOT NULL,
@@ -337,6 +338,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 
 -- Add columns for databases that have the older notifications shape
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS member_id UUID;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS agent_id TEXT;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS group_id UUID;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS message TEXT;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS time TEXT;
@@ -347,6 +349,7 @@ ALTER TABLE notifications ADD COLUMN IF NOT EXISTS type TEXT;
 ALTER TABLE notifications ADD COLUMN IF NOT EXISTS read BOOLEAN DEFAULT false;
 
 CREATE INDEX IF NOT EXISTS idx_notifications_member_id ON notifications(member_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_agent_id ON notifications(agent_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_group_id ON notifications(group_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(read);
 
@@ -412,6 +415,7 @@ ALTER TABLE member_slots DROP CONSTRAINT IF EXISTS member_slots_group_id_fkey;
 ALTER TABLE member_slots DROP CONSTRAINT IF EXISTS member_slots_member_group_fkey;
 ALTER TABLE feed_posts DROP CONSTRAINT IF EXISTS feed_posts_group_id_fkey;
 ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_member_id_fkey;
+ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_agent_id_fkey;
 ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_group_id_fkey;
 
 ALTER TABLE agent_accounts ALTER COLUMN id TYPE TEXT USING id::text;
@@ -433,6 +437,7 @@ ALTER TABLE feed_posts ALTER COLUMN id TYPE TEXT USING id::text;
 ALTER TABLE feed_posts ALTER COLUMN group_id TYPE TEXT USING group_id::text;
 ALTER TABLE notifications ALTER COLUMN id TYPE TEXT USING id::text;
 ALTER TABLE notifications ALTER COLUMN member_id TYPE TEXT USING member_id::text;
+ALTER TABLE notifications ALTER COLUMN agent_id TYPE TEXT USING agent_id::text;
 ALTER TABLE notifications ALTER COLUMN group_id TYPE TEXT USING group_id::text;
 
 ALTER TABLE payout_schedules ADD CONSTRAINT payout_schedules_group_id_fkey FOREIGN KEY (group_id) REFERENCES susu_groups(id) ON DELETE CASCADE;
@@ -446,6 +451,7 @@ ALTER TABLE member_slots ADD CONSTRAINT member_slots_group_id_fkey FOREIGN KEY (
 ALTER TABLE member_slots ADD CONSTRAINT member_slots_member_group_fkey FOREIGN KEY (member_id, group_id) REFERENCES group_members(id, group_id) ON DELETE CASCADE;
 ALTER TABLE feed_posts ADD CONSTRAINT feed_posts_group_id_fkey FOREIGN KEY (group_id) REFERENCES susu_groups(id) ON DELETE CASCADE;
 ALTER TABLE notifications ADD CONSTRAINT notifications_member_id_fkey FOREIGN KEY (member_id) REFERENCES group_members(id) ON DELETE CASCADE;
+ALTER TABLE notifications ADD CONSTRAINT notifications_agent_id_fkey FOREIGN KEY (agent_id) REFERENCES agent_accounts(id) ON DELETE CASCADE;
 ALTER TABLE notifications ADD CONSTRAINT notifications_group_id_fkey FOREIGN KEY (group_id) REFERENCES susu_groups(id) ON DELETE CASCADE;
 
 WITH named_members AS (
