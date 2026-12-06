@@ -65,7 +65,7 @@ export const MemberPayPage: React.FC = () => {
       <div style={{ marginBottom: '1.5rem' }}>
         <h1 style={{ fontSize: '2rem' }}>Pay Contribution</h1>
         <p style={{ color: 'var(--color-slate-600)', fontSize: '0.9rem' }}>
-          Contributions follow this group&apos;s {getFrequencyLabel(group.contributionFrequency).toLowerCase()} cycle. Each slot&apos;s cycle amount is split into daily installments.
+          Contributions follow this group&apos;s {getFrequencyLabel(group.contributionFrequency).toLowerCase()} cycle. Each slot&apos;s full cycle amount is split across every day until the next cycle. This list previews the next 7 days.
         </p>
       </div>
 

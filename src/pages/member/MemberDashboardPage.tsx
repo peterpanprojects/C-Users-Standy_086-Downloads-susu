@@ -187,6 +187,9 @@ export const MemberDashboardPage: React.FC<MemberDashboardPageProps> = ({ onNavi
         <h3 style={{ fontSize: '1.2rem', marginBottom: '1rem' }}>
           Daily Contribution Schedule · {getScheduleDescription(group)}
         </h3>
+        <p style={{ fontSize: '0.85rem', color: 'var(--color-slate-600)', marginBottom: '1rem' }}>
+          Previewing the next 7 days. Each daily installment is calculated across the full cycle.
+        </p>
         <div className="week-grid">
           {dailyContributionDates.map((dStr) => {
             const due = isContributionPaymentDate(group, dStr);
