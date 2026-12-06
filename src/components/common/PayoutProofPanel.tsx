@@ -73,7 +73,10 @@ export const PayoutProofPanel: React.FC<PayoutProofPanelProps> = ({
       setErrorMessage('Choose a JPG, PNG, or PDF receipt first.');
       return;
     }
-    if (role === 'member' && !memberResponse) {
+    const response = memberResponse === 'received' || memberResponse === 'not_received'
+      ? memberResponse
+      : undefined;
+    if (role === 'member' && !response) {
       setErrorMessage('Choose whether you received the payout before uploading proof.');
       return;
     }
@@ -89,7 +92,7 @@ export const PayoutProofPanel: React.FC<PayoutProofPanelProps> = ({
         agentId,
         role,
         file,
-        role === 'member' ? memberResponse : undefined
+        response
       );
       setRecord(saved);
       setFile(null);
