@@ -81,6 +81,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onNavigate }) => {
           await supabase.auth.signOut();
           throw new Error('This Supabase account is not authorized as the Super Admin.');
         }
+        const { data: profile, error: profileError } = await supabase
+          .from('users')
+          .select('id, role')
+          .eq('id', data.user.id)
+          .maybeSingle();
+        if (profileError) {
+          throw new Error(`Could not verify the Super Admin payout access: ${profileError.message}`);
+        }
+        if (profile?.role !== 'super_admin') {
+          await supabase.auth.signOut();
+          throw new Error('This Super Admin account is not linked in the users table. Ask a database administrator to link its Auth user ID with the super_admin role.');
+        }
         setRole('super_admin');
         onNavigate('/admin/developer');
       } catch (error) {
