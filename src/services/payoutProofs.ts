@@ -125,8 +125,17 @@ async function savePayoutRecord(
   return mapPayoutDisbursement(data);
 }
 
-export async function loadPayoutDisbursement(slotId: string): Promise<PayoutDisbursement | null> {
+export async function loadPayoutDisbursement(slotId: string, memberCode?: string): Promise<PayoutDisbursement | null> {
   if (!supabase) throw new Error('Supabase is not configured.');
+  if (memberCode) {
+    const { data, error } = await supabase.rpc('get_member_payout_disbursement', {
+      p_slot_id: slotId,
+      p_member_code: memberCode
+    });
+    if (error) throw new Error(`Could not load payout verification record: ${error.message}`);
+    const row = Array.isArray(data) ? data[0] : data;
+    return row ? mapPayoutDisbursement(row) : null;
+  }
   const { data, error } = await supabase
     .from('payout_disbursements')
     .select('*')
@@ -153,7 +162,8 @@ export async function uploadPayoutProof(
   agentId: string,
   uploader: 'agent' | 'member',
   file: File,
-  memberResponse?: 'received' | 'not_received'
+  memberResponse?: 'received' | 'not_received',
+  memberCode?: string
 ): Promise<PayoutDisbursement> {
   if (!supabase) throw new Error('Supabase is not configured.');
   if (!ALLOWED_PROOF_TYPES.has(file.type)) throw new Error('Upload a JPG, PNG, or PDF receipt.');
@@ -161,7 +171,11 @@ export async function uploadPayoutProof(
   if (uploader === 'member' && !memberResponse) throw new Error('Choose whether you received the payout before uploading proof.');
 
   const verifiedAgentId = uploader === 'agent' ? await getAuthenticatedAgentId() : agentId;
-  const record = await ensurePayoutDisbursement(slot, group, verifiedAgentId);
+  if (uploader === 'member' && !memberCode) throw new Error('Your member login code is missing. Sign in again and retry.');
+  const record = uploader === 'agent'
+    ? await ensurePayoutDisbursement(slot, group, verifiedAgentId)
+    : await loadPayoutDisbursement(slot.slotId || '', memberCode);
+  if (!record) throw new Error('The agent has not submitted this payout yet. Contact your agent.');
   if (uploader === 'agent' && record.agentId !== verifiedAgentId) {
     throw new Error('This payout record is assigned to a different agent account. Ask the Super Admin to correct the payout assignment.');
   }
@@ -192,6 +206,19 @@ export async function uploadPayoutProof(
       };
 
   try {
+    if (uploader === 'member') {
+      const { data, error } = await supabase.rpc('submit_member_payout_response', {
+        p_payout_id: record.id,
+        p_member_code: memberCode,
+        p_response: memberResponse,
+        p_proof_path: objectPath,
+        p_proof_file_name: file.name
+      });
+      if (error) throw new Error(`Could not submit member payout proof: ${error.message}`);
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row) throw new Error('Supabase did not confirm the member proof submission.');
+      return mapPayoutDisbursement(row);
+    }
     return await savePayoutRecord(record.id, proofUpdates);
   } catch (error) {
     const { error: removeError } = await supabase.storage.from(PAYOUT_PROOF_BUCKET).remove([objectPath]);
@@ -204,15 +231,21 @@ export async function submitPayoutResponse(
   slot: PayoutScheduleWeek,
   group: SusuGroup,
   agentId: string,
-  response: 'received' | 'not_received'
+  response: 'received' | 'not_received',
+  memberCode: string
 ): Promise<PayoutDisbursement> {
-  const record = await ensurePayoutDisbursement(slot, group, agentId);
-  const respondedAt = new Date().toISOString();
-  return savePayoutRecord(record.id, {
-    member_response: response,
-    member_responded_at: respondedAt,
-    status: response === 'received' ? 'member_received' : 'member_disputed'
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const record = await loadPayoutDisbursement(slot.slotId || '', memberCode);
+  if (!record) throw new Error('The agent has not submitted this payout yet. Contact your agent.');
+  const { data, error } = await supabase.rpc('submit_member_payout_response', {
+    p_payout_id: record.id,
+    p_member_code: memberCode,
+    p_response: response
   });
+  if (error) throw new Error(`Could not save your payout response: ${error.message}`);
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row) throw new Error('Supabase did not confirm your payout response.');
+  return mapPayoutDisbursement(row);
 }
 
 export async function createPayoutProofUrl(path: string): Promise<string> {

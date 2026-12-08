@@ -95,10 +95,6 @@ CREATE INDEX IF NOT EXISTS idx_payout_disbursements_verification
   ON payout_disbursements(agent_proof_review_status, member_proof_review_status);
 
 ALTER TABLE payout_disbursements ENABLE ROW LEVEL SECURITY;
-DROP POLICY IF EXISTS "Payout disbursements access" ON payout_disbursements;
-CREATE POLICY "Payout disbursements access" ON payout_disbursements
-  FOR ALL TO anon, authenticated
-  USING (true) WITH CHECK (true);
 
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES ('payout-proofs', 'payout-proofs', false, 10485760, ARRAY['image/jpeg', 'image/png', 'application/pdf'])

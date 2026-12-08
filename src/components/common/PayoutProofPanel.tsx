@@ -13,6 +13,7 @@ interface PayoutProofPanelProps {
   slot: PayoutScheduleWeek;
   group: SusuGroup;
   agentId: string;
+  memberCode?: string;
   onBeforeAgentUpload?: () => boolean;
   onAgentProofSaved?: () => Promise<void>;
 }
@@ -32,6 +33,7 @@ export const PayoutProofPanel: React.FC<PayoutProofPanelProps> = ({
   slot,
   group,
   agentId,
+  memberCode,
   onBeforeAgentUpload,
   onAgentProofSaved
 }) => {
@@ -52,7 +54,7 @@ export const PayoutProofPanel: React.FC<PayoutProofPanelProps> = ({
   useEffect(() => {
     let active = true;
     setLoading(true);
-    void loadPayoutDisbursement(slot.slotId || '')
+    void loadPayoutDisbursement(slot.slotId || '', role === 'member' ? memberCode : undefined)
       .then(async (saved) => {
         if (!active) return;
         setRecord(saved);
@@ -70,7 +72,7 @@ export const PayoutProofPanel: React.FC<PayoutProofPanelProps> = ({
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [slot.slotId]);
+  }, [slot.slotId, role, memberCode]);
 
   const handleUpload = async () => {
     if (!file) {
@@ -96,7 +98,8 @@ export const PayoutProofPanel: React.FC<PayoutProofPanelProps> = ({
         agentId,
         role,
         file,
-        response
+        response,
+        role === 'member' ? memberCode : undefined
       );
       setRecord(saved);
       setFile(null);
@@ -133,7 +136,8 @@ export const PayoutProofPanel: React.FC<PayoutProofPanelProps> = ({
     setErrorMessage('');
     setSuccessMessage('');
     try {
-      const saved = await submitPayoutResponse(slot, group, agentId, response);
+      if (!memberCode) throw new Error('Your member login code is missing. Sign in again and retry.');
+      const saved = await submitPayoutResponse(slot, group, agentId, response, memberCode);
       setRecord(saved);
       setMemberResponse(response);
       setSuccessMessage(response === 'received' ? 'Payout marked as received.' : 'Payout issue sent for review.');
@@ -175,7 +179,7 @@ export const PayoutProofPanel: React.FC<PayoutProofPanelProps> = ({
       </div>
       {loading ? <small>Loading receipt status...</small> : (
         <>
-          {proofRow('Agent proof', proofUrls.agent, record?.agentProofFileName, record?.agentProofReviewStatus, record?.agentProofReviewNote)}
+          {proofRow('Agent proof', proofUrls.agent, record?.agentProofFileName, agentReviewStatus, record?.agentProofReviewNote)}
           {proofRow('Member proof', proofUrls.member, record?.memberProofFileName, record?.memberProofReviewStatus, record?.memberProofReviewNote)}
           {record?.memberResponse && (
             <div style={{ fontSize: '0.82rem', paddingTop: '0.4rem' }}>

@@ -95,6 +95,7 @@ export const MemberPayoutPage: React.FC = () => {
                         slot={slot}
                         group={group}
                         agentId={group.agentId}
+                        memberCode={currentMember.uniqueCode}
                       />
                     ) : slot.memberId !== currentMember.id ? (
                       <span style={{ color: 'var(--color-slate-500)' }}>Private member payout record</span>

@@ -696,8 +696,48 @@ CREATE POLICY "Agent accounts access" ON agent_accounts FOR ALL USING (true) WIT
 CREATE POLICY "Daily payments access" ON daily_payments FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Payout schedules access" ON payout_schedules FOR ALL USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS "Payout disbursements access" ON payout_disbursements;
-CREATE POLICY "Payout disbursements access" ON payout_disbursements
-FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "Payout disbursements access" ON payout_disbursements;
+DROP POLICY IF EXISTS "Payout participants can view disbursements" ON payout_disbursements;
+CREATE POLICY "Payout participants can view disbursements" ON payout_disbursements
+FOR SELECT TO anon, authenticated
+USING (
+    EXISTS (SELECT 1 FROM users u WHERE u.id = auth.uid() AND u.role = 'super_admin')
+    OR EXISTS (SELECT 1 FROM agent_accounts a WHERE a.id = payout_disbursements.agent_id AND a.user_id = auth.uid()::text)
+    OR EXISTS (SELECT 1 FROM group_members m WHERE m.id = payout_disbursements.member_id AND m.user_id = auth.uid()::text)
+);
+DROP POLICY IF EXISTS "Agents can create payout records" ON payout_disbursements;
+CREATE POLICY "Agents can create payout records" ON payout_disbursements
+FOR INSERT TO authenticated
+WITH CHECK (
+    EXISTS (SELECT 1 FROM agent_accounts a WHERE a.id = payout_disbursements.agent_id AND a.user_id = auth.uid()::text)
+);
+DROP POLICY IF EXISTS "Agents can update payout delivery" ON payout_disbursements;
+CREATE POLICY "Agents can update payout delivery" ON payout_disbursements
+FOR UPDATE TO authenticated
+USING (
+    EXISTS (SELECT 1 FROM agent_accounts a WHERE a.id = payout_disbursements.agent_id AND a.user_id = auth.uid()::text)
+)
+WITH CHECK (
+    EXISTS (SELECT 1 FROM agent_accounts a WHERE a.id = payout_disbursements.agent_id AND a.user_id = auth.uid()::text)
+);
+DROP POLICY IF EXISTS "Members can respond to payout" ON payout_disbursements;
+CREATE POLICY "Members can respond to payout" ON payout_disbursements
+FOR UPDATE TO authenticated
+USING (
+    EXISTS (SELECT 1 FROM group_members m WHERE m.id = payout_disbursements.member_id AND m.user_id = auth.uid()::text)
+)
+WITH CHECK (
+    EXISTS (SELECT 1 FROM group_members m WHERE m.id = payout_disbursements.member_id AND m.user_id = auth.uid()::text)
+);
+DROP POLICY IF EXISTS "Super admins can review payout proofs" ON payout_disbursements;
+CREATE POLICY "Super admins can review payout proofs" ON payout_disbursements
+FOR UPDATE TO authenticated
+USING (
+    EXISTS (SELECT 1 FROM users u WHERE u.id = auth.uid() AND u.role = 'super_admin')
+)
+WITH CHECK (
+    EXISTS (SELECT 1 FROM users u WHERE u.id = auth.uid() AND u.role = 'super_admin')
+);
 CREATE POLICY "Notifications access" ON notifications FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Payment configs access" ON payment_configs FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Live support configs access" ON live_support_configs FOR ALL USING (true) WITH CHECK (true);
