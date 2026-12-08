@@ -23,7 +23,7 @@ function mapPayoutDisbursement(row: any): PayoutDisbursement {
     poolAmount: Number(row.pool_amount),
     transferAmount: Number(row.transfer_amount),
     status: row.status,
-    agentProofPath: row.agent_proof_path || undefined,
+    agentProofPath: row.agent_proof_path || row.proof_path || undefined,
     agentProofFileName: row.agent_proof_file_name || undefined,
     agentProofUploadedAt: row.agent_proof_uploaded_at || undefined,
     agentProofReviewStatus: row.agent_proof_review_status,
@@ -155,10 +155,7 @@ export async function uploadPayoutProof(
   const uploadedAt = new Date().toISOString();
   const proofUpdates = uploader === 'agent'
     ? {
-        agent_proof_path: objectPath,
-        agent_proof_file_name: file.name,
-        agent_proof_uploaded_at: uploadedAt,
-        agent_sent_at: uploadedAt
+        proof_path: objectPath
       }
     : {
         member_proof_path: objectPath,

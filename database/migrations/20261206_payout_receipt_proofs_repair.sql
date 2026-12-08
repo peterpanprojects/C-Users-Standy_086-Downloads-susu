@@ -30,6 +30,7 @@ ALTER TABLE public.payout_disbursements ADD COLUMN IF NOT EXISTS currency TEXT;
 ALTER TABLE public.payout_disbursements ADD COLUMN IF NOT EXISTS pool_amount NUMERIC(12, 2);
 ALTER TABLE public.payout_disbursements ADD COLUMN IF NOT EXISTS transfer_amount NUMERIC(12, 2);
 ALTER TABLE public.payout_disbursements ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'awaiting_agent';
+ALTER TABLE public.payout_disbursements ADD COLUMN IF NOT EXISTS proof_path TEXT;
 ALTER TABLE public.payout_disbursements ADD COLUMN IF NOT EXISTS agent_proof_path TEXT;
 ALTER TABLE public.payout_disbursements ADD COLUMN IF NOT EXISTS agent_proof_file_name TEXT;
 ALTER TABLE public.payout_disbursements ADD COLUMN IF NOT EXISTS agent_proof_uploaded_at TIMESTAMPTZ;

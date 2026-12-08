@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS payout_disbursements (
   transfer_amount NUMERIC(12, 2) NOT NULL CHECK (transfer_amount >= 0),
   status TEXT NOT NULL DEFAULT 'awaiting_agent'
     CHECK (status IN ('awaiting_agent', 'sent_to_member', 'member_received', 'member_disputed', 'transfer_failed')),
+  proof_path TEXT,
   agent_proof_path TEXT,
   agent_proof_file_name TEXT,
   agent_proof_uploaded_at TIMESTAMPTZ,
@@ -66,6 +67,7 @@ ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS currency TEXT;
 ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS pool_amount NUMERIC(12, 2);
 ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS transfer_amount NUMERIC(12, 2);
 ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'awaiting_agent';
+ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS proof_path TEXT;
 ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS agent_proof_path TEXT;
 ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS agent_proof_file_name TEXT;
 ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS agent_proof_uploaded_at TIMESTAMPTZ;
