@@ -94,6 +94,22 @@ async function ensurePayoutDisbursement(
   return mapPayoutDisbursement(data);
 }
 
+async function getAuthenticatedAgentId(): Promise<string> {
+  if (!supabase) throw new Error('Supabase is not configured.');
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError) throw new Error(`Could not verify the signed-in agent: ${authError.message}`);
+  if (!user) throw new Error('Sign in with your agent account before uploading payout proof.');
+
+  const { data: agent, error: agentError } = await supabase
+    .from('agent_accounts')
+    .select('id')
+    .eq('user_id', user.id)
+    .maybeSingle();
+  if (agentError) throw new Error(`Could not match your login to an agent profile: ${agentError.message}`);
+  if (!agent) throw new Error('Your signed-in account is not linked to an agent profile. Contact the Super Admin.');
+  return agent.id;
+}
+
 async function savePayoutRecord(
   recordId: string,
   updates: Record<string, unknown>
@@ -144,9 +160,13 @@ export async function uploadPayoutProof(
   if (file.size <= 0 || file.size > MAX_PAYOUT_PROOF_SIZE) throw new Error('The receipt must be smaller than 10 MB.');
   if (uploader === 'member' && !memberResponse) throw new Error('Choose whether you received the payout before uploading proof.');
 
-  const record = await ensurePayoutDisbursement(slot, group, agentId);
+  const verifiedAgentId = uploader === 'agent' ? await getAuthenticatedAgentId() : agentId;
+  const record = await ensurePayoutDisbursement(slot, group, verifiedAgentId);
+  if (uploader === 'agent' && record.agentId !== verifiedAgentId) {
+    throw new Error('This payout record is assigned to a different agent account. Ask the Super Admin to correct the payout assignment.');
+  }
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-100) || 'receipt';
-  const objectPath = `${group.id}/${slot.slotId}/${uploader}/${crypto.randomUUID()}-${safeName}`;
+  const objectPath = `${record.id}/${uploader}/${crypto.randomUUID()}-${safeName}`;
   const { error: uploadError } = await supabase.storage
     .from(PAYOUT_PROOF_BUCKET)
     .upload(objectPath, file, { contentType: file.type, upsert: false });
@@ -155,7 +175,8 @@ export async function uploadPayoutProof(
   const uploadedAt = new Date().toISOString();
   const proofUpdates = uploader === 'agent'
     ? {
-        proof_path: objectPath
+        proof_path: objectPath,
+        status: 'sent_to_member'
       }
     : {
         member_proof_path: objectPath,
