@@ -77,7 +77,9 @@ export const PayoutsTrackingPage: React.FC = () => {
 
   const visibleRecords = records.filter((record) => {
     if (filter === 'pending') {
-      return record.agentProofReviewStatus === 'pending' || record.memberProofReviewStatus === 'pending';
+      return (record.agentProofPath && record.agentProofReviewStatus === 'not_submitted') ||
+        record.agentProofReviewStatus === 'pending' ||
+        record.memberProofReviewStatus === 'pending';
     }
     if (filter === 'disputed') return record.memberResponse === 'not_received';
     return true;
@@ -87,7 +89,8 @@ export const PayoutsTrackingPage: React.FC = () => {
     const isAgent = uploader === 'agent';
     const path = isAgent ? record.agentProofPath : record.memberProofPath;
     const fileName = isAgent ? record.agentProofFileName : record.memberProofFileName;
-    const status = isAgent ? record.agentProofReviewStatus : record.memberProofReviewStatus;
+    const storedStatus = isAgent ? record.agentProofReviewStatus : record.memberProofReviewStatus;
+    const status = isAgent && path && storedStatus === 'not_submitted' ? 'pending' : storedStatus;
     const note = isAgent ? record.agentProofReviewNote : record.memberProofReviewNote;
     const key = `${record.id}:${uploader}`;
     return (

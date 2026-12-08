@@ -44,6 +44,10 @@ export const PayoutProofPanel: React.FC<PayoutProofPanelProps> = ({
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const canSubmit = slot.status !== 'upcoming' && slot.expectedPoolAmount > 0;
+  const agentReviewStatus: PayoutProofReviewStatus = record?.agentProofPath &&
+    record.agentProofReviewStatus === 'not_submitted'
+    ? 'pending'
+    : record?.agentProofReviewStatus || 'not_submitted';
 
   useEffect(() => {
     let active = true;
@@ -192,9 +196,9 @@ export const PayoutProofPanel: React.FC<PayoutProofPanelProps> = ({
                 : 'No payout is available for this cycle yet.'}
             </small>
           ) : role === 'agent' ? (
-            record?.agentProofReviewStatus === 'pending' || record?.agentProofReviewStatus === 'verified' ? (
+            agentReviewStatus === 'pending' || agentReviewStatus === 'verified' ? (
               <small style={{ display: 'block', marginTop: '0.5rem' }}>
-                {record.agentProofReviewStatus === 'verified' ? 'Your proof has been verified.' : 'Your proof is awaiting Super Admin review.'}
+                {agentReviewStatus === 'verified' ? 'Your proof has been verified.' : 'Your proof is awaiting Super Admin review.'}
               </small>
             ) : (
               <div style={{ marginTop: '0.65rem' }}>

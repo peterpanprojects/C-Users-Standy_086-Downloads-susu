@@ -62,6 +62,31 @@ CREATE POLICY "Payout disbursements access" ON public.payout_disbursements
   USING (true)
   WITH CHECK (true);
 
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('payout-proofs', 'payout-proofs', false, 10485760, ARRAY['image/jpeg', 'image/png', 'application/pdf'])
+ON CONFLICT (id) DO UPDATE
+SET public = false,
+    file_size_limit = 10485760,
+    allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'application/pdf'];
+
+DROP POLICY IF EXISTS "Payout proofs access" ON storage.objects;
+CREATE POLICY "Payout proofs access" ON storage.objects
+  FOR SELECT TO anon, authenticated
+  USING (bucket_id = 'payout-proofs');
+DROP POLICY IF EXISTS "Payout proofs upload" ON storage.objects;
+CREATE POLICY "Payout proofs upload" ON storage.objects
+  FOR INSERT TO anon, authenticated
+  WITH CHECK (bucket_id = 'payout-proofs');
+DROP POLICY IF EXISTS "Payout proofs update" ON storage.objects;
+CREATE POLICY "Payout proofs update" ON storage.objects
+  FOR UPDATE TO anon, authenticated
+  USING (bucket_id = 'payout-proofs')
+  WITH CHECK (bucket_id = 'payout-proofs');
+DROP POLICY IF EXISTS "Payout proofs delete" ON storage.objects;
+CREATE POLICY "Payout proofs delete" ON storage.objects
+  FOR DELETE TO anon, authenticated
+  USING (bucket_id = 'payout-proofs');
+
 NOTIFY pgrst, 'reload schema';
 
 COMMIT;

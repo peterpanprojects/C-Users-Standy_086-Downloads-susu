@@ -158,12 +158,7 @@ export async function uploadPayoutProof(
         agent_proof_path: objectPath,
         agent_proof_file_name: file.name,
         agent_proof_uploaded_at: uploadedAt,
-        agent_proof_review_status: 'pending',
-        agent_proof_review_note: null,
-        agent_proof_reviewed_at: null,
-        agent_proof_reviewed_by: null,
-        agent_sent_at: uploadedAt,
-        status: 'sent_to_member'
+        agent_sent_at: uploadedAt
       }
     : {
         member_proof_path: objectPath,
