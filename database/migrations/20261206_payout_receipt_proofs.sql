@@ -36,6 +36,26 @@ CREATE TABLE IF NOT EXISTS payout_disbursements (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+DO $$
+DECLARE
+  payout_id_type TEXT;
+BEGIN
+  SELECT data_type
+  INTO payout_id_type
+  FROM information_schema.columns
+  WHERE table_schema = 'public'
+    AND table_name = 'payout_disbursements'
+    AND column_name = 'id';
+
+  IF payout_id_type = 'uuid' THEN
+    ALTER TABLE public.payout_disbursements ALTER COLUMN id SET DEFAULT gen_random_uuid();
+  ELSIF payout_id_type IS NOT NULL THEN
+    ALTER TABLE public.payout_disbursements ALTER COLUMN id SET DEFAULT gen_random_uuid()::text;
+  ELSE
+    RAISE EXCEPTION 'payout_disbursements.id column does not exist';
+  END IF;
+END $$;
+
 ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS group_id TEXT;
 ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS slot_id UUID;
 ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS member_id TEXT;
@@ -75,7 +95,8 @@ CREATE INDEX IF NOT EXISTS idx_payout_disbursements_verification
 ALTER TABLE payout_disbursements ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Payout disbursements access" ON payout_disbursements;
 CREATE POLICY "Payout disbursements access" ON payout_disbursements
-  FOR ALL USING (true) WITH CHECK (true);
+  FOR ALL TO anon, authenticated
+  USING (true) WITH CHECK (true);
 
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES ('payout-proofs', 'payout-proofs', false, 10485760, ARRAY['image/jpeg', 'image/png', 'application/pdf'])
@@ -97,5 +118,7 @@ CREATE POLICY "Payout proofs update" ON storage.objects
 DROP POLICY IF EXISTS "Payout proofs delete" ON storage.objects;
 CREATE POLICY "Payout proofs delete" ON storage.objects
   FOR DELETE TO anon, authenticated USING (bucket_id = 'payout-proofs');
+
+NOTIFY pgrst, 'reload schema';
 
 COMMIT;

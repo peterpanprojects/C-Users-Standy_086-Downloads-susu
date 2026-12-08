@@ -63,10 +63,14 @@ async function ensurePayoutDisbursement(
   const { data, error } = await supabase
     .from('payout_disbursements')
     .insert({
+      id: crypto.randomUUID(),
       group_id: group.id,
       slot_id: slot.slotId,
       member_id: slot.memberId,
       agent_id: agentId,
+      week_number: slot.weekNumber,
+      week_start_date: slot.weekStartDate,
+      week_end_date: slot.weekEndDate,
       payout_cycle_number: slot.payoutCycleNumber,
       payout_due_date: slot.dueDate,
       currency: group.currency,

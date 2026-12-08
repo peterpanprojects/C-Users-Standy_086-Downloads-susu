@@ -555,6 +555,25 @@ CREATE TABLE IF NOT EXISTS payout_disbursements (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+DO $$
+DECLARE
+    payout_id_type TEXT;
+BEGIN
+    SELECT data_type
+    INTO payout_id_type
+    FROM information_schema.columns
+    WHERE table_schema = 'public'
+      AND table_name = 'payout_disbursements'
+      AND column_name = 'id';
+
+    IF payout_id_type = 'uuid' THEN
+        ALTER TABLE public.payout_disbursements ALTER COLUMN id SET DEFAULT gen_random_uuid();
+    ELSIF payout_id_type IS NOT NULL THEN
+        ALTER TABLE public.payout_disbursements ALTER COLUMN id SET DEFAULT gen_random_uuid()::text;
+    ELSE
+        RAISE EXCEPTION 'payout_disbursements.id column does not exist';
+    END IF;
+END $$;
 ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS group_id TEXT;
 ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS slot_id UUID;
 ALTER TABLE payout_disbursements ADD COLUMN IF NOT EXISTS member_id TEXT;
@@ -675,7 +694,8 @@ CREATE POLICY "Agent accounts access" ON agent_accounts FOR ALL USING (true) WIT
 CREATE POLICY "Daily payments access" ON daily_payments FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Payout schedules access" ON payout_schedules FOR ALL USING (true) WITH CHECK (true);
 DROP POLICY IF EXISTS "Payout disbursements access" ON payout_disbursements;
-CREATE POLICY "Payout disbursements access" ON payout_disbursements FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Payout disbursements access" ON payout_disbursements
+FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
 CREATE POLICY "Notifications access" ON notifications FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Payment configs access" ON payment_configs FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Live support configs access" ON live_support_configs FOR ALL USING (true) WITH CHECK (true);
